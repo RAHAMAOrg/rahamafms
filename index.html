@@ -9674,7 +9674,23 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
                 if (role === 'procurement') return ['approved', 'returned', 'completed'].includes(r.status);
                 return false;
             },
+            // Expire requests that can no longer happen and remind whoever must act (at most every 10 minutes from this browser)
+            async _expireRequests() {
+                if (this._expRan && Date.now() - this._expRan < 600000) return; this._expRan = Date.now();
+                try { await supabaseClient.rpc('fms_expire_requests'); } catch (e) {}
+            },
+            // Requests list: Open / Finished / Cancelled, with how long an open one has waited on its current step
+            _reqFilterBar(key, counts, cur, redraw) {
+                const L = [['open', 'Open'], ['done', 'Finished'], ['dead', 'Cancelled or declined']];
+                return `<div class="so-tabs" style="margin-bottom:12px;">${L.map(([k, l]) => `<button type="button" class="${cur === k ? 'on' : ''}" onclick="app.${key}='${k}';${redraw}">${l} (${counts[k] || 0})</button>`).join('')}</div>`;
+            },
+            _waitAge(r) {
+                const since = r.decided_at || r.created_at; if (!since) return '';
+                const d = Math.floor((Date.now() - new Date(since)) / 86400000); if (d < 1) return '';
+                return `<div style="font-size:11px;margin-top:3px;font-weight:700;color:${d >= 3 ? '#B45309' : '#6B7280'};">${d >= 3 ? '⏳ ' : ''}waiting ${d} day${d > 1 ? 's' : ''}</div>`;
+            },
             async _loadFleet() {
+                await this._expireRequests();
                 const q = (t, o) => supabaseClient.from(t).select('*').order(o || 'id', { ascending: o === 'id' }).then(r => r.error ? [] : (r.data || []), () => []);
                 const [reqs, vehicles, drivers, maint] = await Promise.all([q('fleet_requests', 'created_at'), q('fleet_vehicles', 'id'), q('fleet_drivers', 'id'),
                     this._fleetOverseer() ? q('fleet_maintenance', 'done_on') : Promise.resolve([])]);
@@ -9698,11 +9714,15 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
                     const row = r => `<tr><td><a href="#" onclick="app.viewFleetRequest('${escHtml(r.ref)}');return false;"><b>${escHtml(r.ref)}</b></a></td>
                         <td>${escHtml(r.requested_by)}</td><td>${escHtml(r.project_code)}</td><td>${escHtml(r.purpose)}${r.destination ? `<div style="font-size:11px;color:#777;">📍 ${escHtml(r.destination)}</div>` : ''}</td>
                         <td style="font-size:12px;white-space:nowrap;">${this._dt(r.depart_at)}<br>${this._dt(r.return_at)}</td><td style="text-align:right;">${this._money(r.actual_cost != null ? r.actual_cost : r.amount)}</td>
-                        <td style="font-size:12px;">${r.vehicle_id ? escHtml(vName(r.vehicle_id)) + '<br>' + escHtml(dName(r.driver_id)) : '—'}</td><td>${this._frChip(r.status, r)}</td>
+                        <td style="font-size:12px;">${r.vehicle_id ? escHtml(vName(r.vehicle_id)) + '<br>' + escHtml(dName(r.driver_id)) : '—'}</td><td>${this._frChip(r.status, r)}${['cancelled', 'rejected', 'charged'].includes(r.status) ? (r.decision_note ? `<div style="font-size:11px;color:#6B7280;max-width:220px;white-space:normal;margin-top:3px;">${escHtml(r.decision_note)}</div>` : '') : this._waitAge(r)}</td>
                         <td><button class="action-btn ${this._frWaitsForMe(r) ? 'approve' : 'view'}" onclick="app.viewFleetRequest('${escHtml(r.ref)}')">${this._frWaitsForMe(r) ? 'Act' : 'Open'}</button></td></tr>`;
                     const table = list => `<div class="table-container"><table><thead><tr><th>Request</th><th>By</th><th>Project</th><th>Purpose</th><th>Out / back</th><th style="text-align:right;">Charge</th><th>Vehicle / driver</th><th>Status</th><th></th></tr></thead><tbody>${list.map(row).join('')}</tbody></table></div>`;
+                    const fg = r => ['cancelled', 'rejected'].includes(r.status) ? 'dead' : r.status === 'charged' ? 'done' : 'open';
+                    const fcur = this._fleetFilter || 'open', fc = {}; F.reqs.forEach(r => { fc[fg(r)] = (fc[fg(r)] || 0) + 1; });
+                    const shown = F.reqs.filter(r => fg(r) === fcur);
                     body = `${mine.length ? `<div style="background:#FFF8E1;border:2px solid #F59E0B;border-radius:12px;padding:16px 20px;margin-bottom:22px;"><div style="font-weight:700;color:#92400E;margin-bottom:10px;">Waiting for you (${mine.length})</div>${table(mine)}</div>` : ''}
-                        ${F.reqs.length ? table(F.reqs) : '<div class="empty-state"><h3>No vehicle requests yet</h3></div>'}`;
+                        ${this._reqFilterBar('_fleetFilter', fc, fcur, "app.renderFleet(document.getElementById('mainContent'),'requests')")}
+                        ${shown.length ? table(shown) : `<div class="empty-state"><h3>${fcur === 'open' ? 'No open vehicle requests' : fcur === 'done' ? 'Nothing finished yet' : 'Nothing cancelled or declined'}</h3></div>`}`;
                 } else if (tab === 'vehicles') {
                     const due = v => F.maint.filter(m => m.vehicle_id === v.id && (m.next_due_on || m.next_due_km)).sort((a, b) => String(b.done_on).localeCompare(String(a.done_on)))[0];
                     let acct = {};
@@ -10278,6 +10298,7 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
                 } catch (e) { alert('Could not save: ' + (e.message || e)); }
             },
             async _loadStore() {
+                await this._expireRequests();
                 const over = this._storeOverseer();
                 const [st, rq, mv] = await Promise.all([
                     supabaseClient.rpc('store_stock').then(r => r.error ? [] : (r.data || []), () => []),
@@ -10767,13 +10788,17 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
                         </tbody></table></div>`;
                 } else if (tab === 'requests') {
                     const uns = unsAll;
-                    body = `<div class="table-container"><table><thead><tr><th>Request</th><th>By</th><th>Item</th><th style="text-align:right;">Asked</th><th style="text-align:right;">Released</th><th>For</th><th>Status</th><th></th></tr></thead><tbody>
-                        ${S.reqs.map(r => { const it = item(r.item_id);
+                    const sg = r => ['cancelled', 'rejected'].includes(r.status) ? 'dead' : r.status === 'closed' ? 'done' : 'open';
+                    const scur = this._storeFilter || 'open', sc = {}; S.reqs.forEach(r => { sc[sg(r)] = (sc[sg(r)] || 0) + 1; });
+                    const sReqs = S.reqs.filter(r => sg(r) === scur);
+                    body = `${this._reqFilterBar('_storeFilter', sc, scur, "app.renderStore(document.getElementById('mainContent'),'requests')")}<div class="table-container"><table><thead><tr><th>Request</th><th>By</th><th>Item</th><th style="text-align:right;">Asked</th><th style="text-align:right;">Released</th><th>For</th><th>Status</th><th></th></tr></thead><tbody>
+                        ${sReqs.length ? '' : `<tr><td colspan="8" style="text-align:center;color:#6B7280;padding:24px;">${scur === 'open' ? 'No open requests' : scur === 'done' ? 'Nothing finished yet' : 'Nothing cancelled or declined'}</td></tr>`}
+                        ${sReqs.map(r => { const it = item(r.item_id);
                             return `<tr><td><b>${escHtml(r.ref)}</b><div style="font-size:11px;color:#777;">${new Date(r.created_at).toLocaleDateString('en-NG')}</div></td><td>${escHtml(r.requested_by)}</td>
                             <td>${escHtml(it.name || '')}<div style="font-size:11px;color:#777;">${escHtml(it.project_code || '')}</div></td>
                             <td style="text-align:right;">${this._qty(r.quantity)} ${escHtml(it.unit || '')}</td><td style="text-align:right;">${r.released_qty != null ? this._qty(r.released_qty) : '—'}</td>
                             <td style="font-size:12px;">${escHtml(r.purpose)}${r.cn_ref ? `<div style="color:#777;">${escHtml(r.cn_ref)}</div>` : ''}${r.decision_note ? `<div style="color:#555;">${escHtml(r.decided_by || '')}: "${escHtml(r.decision_note)}"</div>` : ''}</td>
-                            <td>${this._srChip(r.status, r)}</td>
+                            <td>${this._srChip(r.status, r)}${['cancelled', 'rejected', 'closed'].includes(r.status) ? (r.decision_note && r.status !== 'closed' ? `<div style="font-size:11px;color:#6B7280;max-width:220px;white-space:normal;margin-top:3px;">${escHtml(r.decision_note)}</div>` : '') : this._waitAge(r)}</td>
                             <td style="white-space:nowrap;">${r.status === 'pending' && role === r.approver && r.requested_by !== this.currentUser ? `<button class="action-btn approve" onclick="app.decideStoreRequest('${escHtml(r.ref)}','approve')">✓ Approve</button><button class="action-btn reject" onclick="app.decideStoreRequest('${escHtml(r.ref)}','reject')">Not approved</button>` : ''}
                                 ${r.proc_reviewed_by && r.status === 'approved' ? `<div style="font-size:11px;color:#1B4D8E;white-space:normal;max-width:240px;">Reviewed by ${escHtml(r.proc_reviewed_by)}: ${this._qty(r.proc_review_qty)} ${escHtml(it.unit || '')}${r.proc_review_note ? ' · "' + escHtml(r.proc_review_note) + '"' : ''}</div>` : ''}
                                 ${r.status === 'approved' && this._procStepMine(r.proc_reviewed_by) ? `<input id="srQty_${r.id}" type="number" min="0" step="any" value="${r.proc_review_qty != null ? Number(r.proc_review_qty) : Math.min(Number(r.quantity), Math.max(0, Number(it.balance || 0) - Number(it.pending_requests || 0) + Number(r.quantity)))}" style="width:80px;padding:5px;border:1px solid #ccc;border-radius:6px;">
