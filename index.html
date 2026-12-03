@@ -8101,6 +8101,46 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                             }).join('') + '</div>';
                         };
                         if (fr.length) reqSection += '<h2>VEHICLE REQUEST: SIGNED APPROVALS</h2>' + fr.map(r => `<p style="font-size:12px;margin:8px 0 2px;"><b>${escHtml(r.ref)}</b> · ${escHtml(r.purpose || '')}${r.destination ? ' (' + escHtml(r.destination) + ')' : ''} · ${D(r.depart_at)} to ${D(r.return_at)} · requested ${N(r.amount)}${r.actual_cost != null ? ' · actual ' + N(r.actual_cost) : ''}${r.charge_amount != null ? ' · charged ' + N(r.charge_amount) : ''}${r.security_status === 'cleared' ? ' · security: ' + escHtml(r.security_risk || '') + ' risk, route ' + escHtml(r.security_route || '') : ''}</p>` + boxes(r.ref)).join('');
+                        if (fr.length) {
+                            // Trip history and odometer log for each vehicle request
+                            const ids = fr.map(r => r.id);
+                            const [{ data: tl }, { data: vs }, { data: ds }, { data: gs }] = await Promise.all([
+                                supabaseClient.from('fleet_trip_logs').select('request_id,stage,reading,photo,logged_by,logged_at').in('request_id', ids).order('logged_at'),
+                                supabaseClient.from('fleet_vehicles').select('id,name,plate').in('id', fr.map(r => r.vehicle_id).filter(Boolean).concat([0])),
+                                supabaseClient.from('fleet_drivers').select('id,name,phone').in('id', fr.map(r => r.driver_id).filter(Boolean).concat([0])),
+                                supabaseClient.from('fleet_gaps').select('*').in('found_on', fr.map(r => r.ref))]);
+                            const STG = { depart: 'Leaving (odometer photo)', arrive: 'Arrived at destination', leave: 'Leaving destination', return: 'Back (odometer photo)' };
+                            const KM = n => n == null || n === '' ? '' : Number(n).toLocaleString() + ' km';
+                            reqSection += '<h2>VEHICLE TRIP HISTORY AND ODOMETER LOG</h2>' + fr.map(r => {
+                                const v = (vs || []).find(x => x.id === r.vehicle_id), d = (ds || []).find(x => x.id === r.driver_id);
+                                const logs = (tl || []).filter(x => x.request_id === r.id);
+                                const ev = [];
+                                const push = (at, what, by, extra) => { if (at) ev.push({ at, what, by: by || '', extra: extra || '' }); };
+                                push(r.created_at, 'Requested', r.requested_by, (r.purpose || '') + (r.destination ? ' · ' + r.destination : ''));
+                                push(r.proc_approved_at, 'Checked by Procurement', r.proc_approved_by);
+                                push(r.bo_at, 'Signed by the Budget Owner', r.bo_by);
+                                push(r.security_at, 'Security clearance', r.security_by, r.security_status === 'cleared' ? (r.security_risk || '') + ' risk' + (r.security_route ? ', route ' + r.security_route : '') : (r.security_status || ''));
+                                if (!['rejected', 'cancelled'].includes(r.status)) push(r.decided_at, 'Approved', r.decided_by);
+                                push(r.assigned_at, 'Vehicle and driver assigned', r.assigned_by, (v ? v.name + (v.plate ? ' (' + v.plate + ')' : '') : '') + (d ? ' · driver ' + d.name : ''));
+                                if (!logs.some(l => l.stage === 'depart')) push(r.out_at, 'Left', r.out_by, KM(r.odometer_out));
+                                logs.forEach(l => push(l.logged_at, STG[l.stage] || l.stage, l.logged_by, KM(l.reading)));
+                                if (!logs.some(l => l.stage === 'return')) push(r.in_at, 'Back', r.in_by, KM(r.odometer_in));
+                                push(r.trip_cost_at, 'Trip cost recorded', r.trip_cost_by, (r.fuel_litres != null ? Number(r.fuel_litres).toLocaleString() + ' L fuel' : '') + (r.fuel_cost != null ? ' · fuel ' + N(r.fuel_cost) : '') + (r.actual_cost != null ? ' · actual cost ' + N(r.actual_cost) : ''));
+                                push(r.excess_decided_at, 'Extra cost decided', r.excess_decided_by, r.excess_note || '');
+                                if (['rejected', 'cancelled'].includes(r.status)) push(r.decided_at, r.status === 'rejected' ? 'Rejected' : 'Cancelled', r.decided_by, r.decision_note || '');
+                                ev.sort((a, b) => new Date(a.at) - new Date(b.at));
+                                const dist = r.odometer_in != null && r.odometer_out != null ? Number(r.odometer_in) - Number(r.odometer_out) : null;
+                                const gaps = (gs || []).filter(g => g.found_on === r.ref);
+                                return `<p style="font-size:12px;margin:10px 0 4px;"><b>${escHtml(r.ref)}</b> · ${v ? escHtml(v.name) + (v.plate ? ' (' + escHtml(v.plate) + ')' : '') : 'no vehicle assigned'}${d ? ' · driver ' + escHtml(d.name) + (d.phone ? ' ' + escHtml(d.phone) : '') : ''}${dist !== null ? ' · <b>distance ' + dist.toLocaleString() + ' km</b> (' + KM(r.odometer_out) + ' to ' + KM(r.odometer_in) + ')' : ''}${r.portal_trip_id ? ' · Staff Portal trip: ' + escHtml(r.portal_trip_label || r.portal_trip_id) : ''}</p>`
+                                    + `<table style="width:100%;border-collapse:collapse;font-size:11px;margin-bottom:8px;"><thead><tr style="background:#f3f4f6;"><th style="text-align:left;padding:4px 6px;border:1px solid #ddd;">When</th><th style="text-align:left;padding:4px 6px;border:1px solid #ddd;">What</th><th style="text-align:left;padding:4px 6px;border:1px solid #ddd;">By</th><th style="text-align:left;padding:4px 6px;border:1px solid #ddd;">Details</th></tr></thead><tbody>`
+                                    + ev.map(e => `<tr><td style="padding:4px 6px;border:1px solid #ddd;white-space:nowrap;">${D(e.at)}</td><td style="padding:4px 6px;border:1px solid #ddd;">${escHtml(e.what)}</td><td style="padding:4px 6px;border:1px solid #ddd;">${escHtml(e.by)}</td><td style="padding:4px 6px;border:1px solid #ddd;">${escHtml(e.extra)}</td></tr>`).join('')
+                                    + '</tbody></table>'
+                                    + (r.trip_notes ? `<p style="font-size:11px;margin:2px 0 6px;"><b>Trip notes:</b> ${escHtml(r.trip_notes)}</p>` : '')
+                                    + gaps.map(g => `<p style="font-size:11px;margin:2px 0 6px;color:#92400E;"><b>Unrecorded distance before this trip:</b> ${KM(g.km)} (${KM(g.from_km)} to ${KM(g.to_km)}) · ${escHtml(g.status)}${g.explanation ? ': ' + escHtml(g.explanation) : ''}${g.decided_by ? ' · decided by ' + escHtml(g.decided_by) : ''}</p>`).join('')
+                                    + (logs.length ? '<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:6px 0 16px;page-break-inside:avoid;">' + logs.map(l => `<div style="border:1px solid #ddd;border-radius:6px;padding:6px;page-break-inside:avoid;">${l.photo && /^data:image\/|^https:\/\//.test(l.photo) ? `<img src="${l.photo}" style="width:100%;height:220px;object-fit:contain;background:#f3f4f6;border-radius:4px;">` : '<div style="height:60px;color:#999;font-size:11px;">Photo not available</div>'}<div style="font-weight:700;font-size:12px;margin-top:4px;">${escHtml(STG[l.stage] || l.stage)}: ${KM(l.reading)}</div><div style="font-size:10px;color:#777;">${D(l.logged_at)} · ${escHtml(l.logged_by || '')}</div></div>`).join('') + '</div>'
+                                        : '<p style="font-size:11px;color:#777;margin:2px 0 12px;">No odometer photos recorded for this request.</p>');
+                            }).join('');
+                        }
                         if (sr.length) reqSection += '<h2>STORE ITEMS USED FOR THIS ACTIVITY: SIGNED APPROVALS</h2>' + sr.map(r => { const it = items[r.item_id] || {}; return `<p style="font-size:12px;margin:8px 0 2px;"><b>${escHtml(r.ref)}</b> · ${Number(r.released_qty ?? r.quantity).toLocaleString()} ${escHtml(it.unit || '')} of ${escHtml(it.name || 'item')} · ${escHtml(r.purpose || '')} · requested by ${escHtml(r.requested_by)} · ${escHtml(r.status)}${r.evidence_url ? ` · <a href="${escHtml(r.evidence_url)}">evidence of use</a>` : ''}</p>` + boxes(r.ref); }).join('');
                     }
                 } catch (e) { reqSection = ''; }
