@@ -8106,12 +8106,16 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                             const ids = fr.map(r => r.id);
                             const [{ data: tl }, { data: vs }, { data: ds }, { data: gs }] = await Promise.all([
                                 supabaseClient.from('fleet_trip_logs').select('request_id,stage,reading,photo,logged_by,logged_at').in('request_id', ids).order('logged_at'),
-                                supabaseClient.from('fleet_vehicles').select('id,name,plate').in('id', fr.map(r => r.vehicle_id).filter(Boolean).concat([0])),
-                                supabaseClient.from('fleet_drivers').select('id,name,phone').in('id', fr.map(r => r.driver_id).filter(Boolean).concat([0])),
+                                supabaseClient.from('fleet_vehicles').select('*').in('id', fr.map(r => r.vehicle_id).filter(Boolean).concat([0])),
+                                supabaseClient.from('fleet_drivers').select('*').in('id', fr.map(r => r.driver_id).filter(Boolean).concat([0])),
                                 supabaseClient.from('fleet_gaps').select('*').in('found_on', fr.map(r => r.ref))]);
+                            let maint = [];
+                            try { const mq = await supabaseClient.from('fleet_maintenance').select('*').in('vehicle_id', fr.map(r => r.vehicle_id).filter(Boolean).concat([0])).order('done_on', { ascending: false }); if (!mq.error) maint = mq.data || []; } catch (e) { maint = []; }
+                            const DT = d => d ? new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+                            const box = (title, rows) => `<div style="border:1px solid #ddd;border-radius:6px;padding:8px 10px;"><div class="lbl">${title}</div>` + rows.filter(x => x[1] !== '' && x[1] != null).map(x => `<div style="font-size:12px;margin-top:3px;"><span style="color:#666;">${x[0]}:</span> <b>${x[1]}</b></div>`).join('') + '</div>';
                             const STG = { depart: 'Leaving (odometer photo)', arrive: 'Arrived at destination', leave: 'Leaving destination', return: 'Back (odometer photo)' };
                             const KM = n => n == null || n === '' ? '' : Number(n).toLocaleString() + ' km';
-                            reqSection += '<h2>VEHICLE TRIP HISTORY AND ODOMETER LOG</h2>' + fr.map(r => {
+                            reqSection += '<h2>VEHICLE TRIP: VEHICLE, DRIVER, TRIP HISTORY AND ODOMETER PHOTOS</h2>' + fr.map(r => {
                                 const v = (vs || []).find(x => x.id === r.vehicle_id), d = (ds || []).find(x => x.id === r.driver_id);
                                 const logs = (tl || []).filter(x => x.request_id === r.id);
                                 const ev = [];
@@ -8131,13 +8135,23 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                                 ev.sort((a, b) => new Date(a.at) - new Date(b.at));
                                 const dist = r.odometer_in != null && r.odometer_out != null ? Number(r.odometer_in) - Number(r.odometer_out) : null;
                                 const gaps = (gs || []).filter(g => g.found_on === r.ref);
+                                const tripDay = r.out_at || r.depart_at;
+                                const lastM = v ? maint.filter(m => m.vehicle_id === v.id && (!tripDay || new Date(m.done_on) <= new Date(tripDay))).slice(0, 3) : [];
+                                const licOk = d && d.licence_expiry ? (new Date(d.licence_expiry) >= new Date(tripDay || Date.now()) ? 'valid on the trip date' : '<span style="color:#B91C1C;">EXPIRED before the trip</span>') : '';
+                                const details = '<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0 8px;">'
+                                    + box('Vehicle', v ? [['Name', escHtml(v.name)], ['Plate number', escHtml(v.plate || '')], ['Make and model', escHtml(v.make_model || '')], ['Year', v.year || ''], ['Odometer now', KM(v.odometer)], ['Status now', escHtml(v.status || '')]]
+                                        .concat(lastM.map((m, i) => [i ? 'Earlier' : 'Last maintenance before the trip', `${DT(m.done_on)} · ${escHtml(m.kind)}${m.description ? ' (' + escHtml(m.description) + ')' : ''}${m.odometer != null ? ' at ' + KM(m.odometer) : ''}${m.next_due_on || m.next_due_km ? ' · next due ' + [m.next_due_on ? DT(m.next_due_on) : '', m.next_due_km ? KM(m.next_due_km) : ''].filter(Boolean).join(' or ') : ''}`]))
+                                        : [['Vehicle', 'none assigned']])
+                                    + box('Driver', d ? [['Name', escHtml(d.name)], ['Phone', escHtml(d.phone || '')], ['Licence number', escHtml(d.licence_no || '')], ['Licence expiry', d.licence_expiry ? DT(d.licence_expiry) + ' (' + licOk + ')' : 'not recorded'], ['Notes', escHtml(d.notes || '')]] : [['Driver', 'none assigned']])
+                                    + '</div>';
                                 return `<p style="font-size:12px;margin:10px 0 4px;"><b>${escHtml(r.ref)}</b> · ${v ? escHtml(v.name) + (v.plate ? ' (' + escHtml(v.plate) + ')' : '') : 'no vehicle assigned'}${d ? ' · driver ' + escHtml(d.name) + (d.phone ? ' ' + escHtml(d.phone) : '') : ''}${dist !== null ? ' · <b>distance ' + dist.toLocaleString() + ' km</b> (' + KM(r.odometer_out) + ' to ' + KM(r.odometer_in) + ')' : ''}${r.portal_trip_id ? ' · Staff Portal trip: ' + escHtml(r.portal_trip_label || r.portal_trip_id) : ''}</p>`
+                                    + details
                                     + `<table style="width:100%;border-collapse:collapse;font-size:11px;margin-bottom:8px;"><thead><tr style="background:#f3f4f6;"><th style="text-align:left;padding:4px 6px;border:1px solid #ddd;">When</th><th style="text-align:left;padding:4px 6px;border:1px solid #ddd;">What</th><th style="text-align:left;padding:4px 6px;border:1px solid #ddd;">By</th><th style="text-align:left;padding:4px 6px;border:1px solid #ddd;">Details</th></tr></thead><tbody>`
                                     + ev.map(e => `<tr><td style="padding:4px 6px;border:1px solid #ddd;white-space:nowrap;">${D(e.at)}</td><td style="padding:4px 6px;border:1px solid #ddd;">${escHtml(e.what)}</td><td style="padding:4px 6px;border:1px solid #ddd;">${escHtml(e.by)}</td><td style="padding:4px 6px;border:1px solid #ddd;">${escHtml(e.extra)}</td></tr>`).join('')
                                     + '</tbody></table>'
                                     + (r.trip_notes ? `<p style="font-size:11px;margin:2px 0 6px;"><b>Trip notes:</b> ${escHtml(r.trip_notes)}</p>` : '')
                                     + gaps.map(g => `<p style="font-size:11px;margin:2px 0 6px;color:#92400E;"><b>Unrecorded distance before this trip:</b> ${KM(g.km)} (${KM(g.from_km)} to ${KM(g.to_km)}) · ${escHtml(g.status)}${g.explanation ? ': ' + escHtml(g.explanation) : ''}${g.decided_by ? ' · decided by ' + escHtml(g.decided_by) : ''}</p>`).join('')
-                                    + (logs.length ? '<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:6px 0 16px;page-break-inside:avoid;">' + logs.map(l => `<div style="border:1px solid #ddd;border-radius:6px;padding:6px;page-break-inside:avoid;">${l.photo && /^data:image\/|^https:\/\//.test(l.photo) ? `<img src="${l.photo}" style="width:100%;height:220px;object-fit:contain;background:#f3f4f6;border-radius:4px;">` : '<div style="height:60px;color:#999;font-size:11px;">Photo not available</div>'}<div style="font-weight:700;font-size:12px;margin-top:4px;">${escHtml(STG[l.stage] || l.stage)}: ${KM(l.reading)}</div><div style="font-size:10px;color:#777;">${D(l.logged_at)} · ${escHtml(l.logged_by || '')}</div></div>`).join('') + '</div>'
+                                    + (logs.length ? `<div class="lbl" style="margin-top:8px;">Odometer photos (${logs.length})</div>` + '<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:6px 0 16px;page-break-inside:avoid;">' + logs.map(l => `<div style="border:1px solid #ddd;border-radius:6px;padding:6px;page-break-inside:avoid;">${l.photo && /^data:image\/|^https:\/\//.test(l.photo) ? `<img src="${l.photo}" style="width:100%;height:220px;object-fit:contain;background:#f3f4f6;border-radius:4px;">` : '<div style="height:60px;color:#999;font-size:11px;">Photo not available</div>'}<div style="font-weight:700;font-size:12px;margin-top:4px;">${escHtml(STG[l.stage] || l.stage)}: ${KM(l.reading)}</div><div style="font-size:10px;color:#777;">${D(l.logged_at)} · ${escHtml(l.logged_by || '')}</div></div>`).join('') + '</div>'
                                         : '<p style="font-size:11px;color:#777;margin:2px 0 12px;">No odometer photos recorded for this request.</p>');
                             }).join('');
                         }
