@@ -571,6 +571,82 @@
         .sec-row .go { color: #5B6B62; font-size: 18px; }
         @media (max-width: 860px) { .sec-grid { grid-template-columns: minmax(0, 1fr); } }
         </style>
+<!-- RAHAMA shared look (dates d/m/yy, readable text, tables as cards on phones, short page intros, loading outlines) -->
+<style id="rp-ui-css">
+/* Readable small text */
+.text-xs{font-size:13px!important;line-height:1.4!important}
+.text-gray-400{color:#5B6B62!important}.text-gray-500{color:#4B5A52!important}
+[style*="font-size: 10px"],[style*="font-size:10px"]{font-size:12px!important}
+[style*="font-size: 11px"],[style*="font-size:11px"]{font-size:12.5px!important}
+[style*="font-size: 12px"],[style*="font-size:12px"]{font-size:13px!important}
+[style*="color:#777"],[style*="color: #777"],[style*="color:#888"],[style*="color: #888"],[style*="color:#999"],[style*="color: #999"],[style*="color:#aaa"],[style*="color: #aaa"],
+[style*="color:#9CA3AF"],[style*="color: #9CA3AF"],[style*="color:#9AA59F"],[style*="color: #9AA59F"],[style*="color:#6B7280"],[style*="color: #6B7280"],[style*="color:#64748B"],[style*="color: #64748B"],[style*="color:var(--text-muted)"],[style*="color: var(--text-muted)"]{color:#4B5A52!important}
+/* Short page intro: one line, tap "How this works" for the rest */
+.rp-lead{position:relative}
+.rp-lead.rp-clamp:not(.rp-open){display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;padding-right:150px;cursor:pointer}
+.rp-lead.rp-clamp:not(.rp-open)::after{content:"How this works ▾";position:absolute;right:0;top:0;font-weight:700;color:#1F6F4A;background:inherit}
+.rp-lead.rp-clamp.rp-open{cursor:pointer}
+.rp-lead.rp-clamp.rp-open::after{content:" Show less ▴";font-weight:700;color:#1F6F4A}
+/* Loading outline */
+.rp-skel{display:flex;flex-direction:column;gap:12px;padding:8px 0}
+.rp-skel i{display:block;height:14px;border-radius:7px;background:linear-gradient(90deg,#E6ECE8 25%,#F3F6F4 50%,#E6ECE8 75%);background-size:400% 100%;animation:rpsk 1.2s ease-in-out infinite}
+.rp-skel i:nth-child(1){width:40%;height:20px}.rp-skel i:nth-child(2){width:90%}.rp-skel i:nth-child(3){width:75%}.rp-skel i:nth-child(4){width:85%}.rp-skel i:nth-child(5){width:60%}
+@keyframes rpsk{0%{background-position:100% 0}100%{background-position:0 0}}
+/* Phones: wide tables become cards */
+@media (max-width: 700px){
+  table.rp-tbl{min-width:0!important;width:100%!important;border-collapse:separate!important;border-spacing:0!important}
+  table.rp-tbl thead{display:none!important}
+  table.rp-tbl,table.rp-tbl tbody,table.rp-tbl tfoot,table.rp-tbl tr{display:block!important;width:auto!important}
+  table.rp-tbl tr{background:#FFFFFF;border:1px solid #E1E9E4!important;border-radius:14px;margin:0 0 10px!important;padding:8px 14px!important}
+  table.rp-tbl td{display:flex!important;justify-content:space-between;align-items:flex-start;gap:12px;padding:5px 0!important;border:0!important;text-align:right!important;min-width:0!important;width:auto!important;white-space:normal!important;font-size:14px}
+  table.rp-tbl td::before{content:attr(data-label);font-weight:700;color:#4B5A52;text-align:left;flex-shrink:0;max-width:42%;font-size:13px}
+  table.rp-tbl td[data-label=""]::before,table.rp-tbl td:not([data-label])::before{display:none}
+  table.rp-tbl td[data-label=""]{justify-content:flex-end}
+  table.rp-tbl td:first-child{font-weight:700;text-align:left!important;justify-content:flex-start}
+  table.rp-tbl td:first-child::before{display:none}
+  button,a.btn,.btn,.action-btn{min-height:44px}
+}
+
+/* FMS: one main button per row (the action waiting for you is solid), status colours with one meaning each */
+.action-btn.approve{background:#173D2B!important;border-color:#173D2B!important;color:#FFFFFF!important}
+.action-btn.approve:hover{background:#0F2C1F!important}
+.status-badge{text-transform:none!important;font-size:12.5px!important;letter-spacing:0!important}
+.status-pending{background:#FFF1D6!important;color:#7A4A00!important}
+.status-approved,.status-paid,.status-retired{background:#DCEFE3!important;color:#1B5E3A!important}
+.status-rejected{background:#FDE2DC!important;color:#9A2A12!important}
+</style>
+<script id="rp-ui-js">
+(function(){
+  /* Dates as d/m/yy (6/12/26) everywhere; long forms (weekday, "6 December 2026", month names) are kept */
+  var P=Date.prototype,oD=P.toLocaleDateString,oS=P.toLocaleString;
+  var two=function(n){return (n<10?'0':'')+n;};
+  var dmy=function(d){return d.getDate()+'/'+(d.getMonth()+1)+'/'+String(d.getFullYear()).slice(-2);};
+  var keep=function(o){return !!(o&&(o.weekday||o.month==='long'||o.dateStyle==='long'||o.dateStyle==='full'||o.timeZoneName||(!o.day&&!o.dateStyle&&(o.month||o.year))||(o.day&&!o.month)));};
+  P.toLocaleDateString=function(l,o){if(isNaN(this.getTime())||keep(o))return oD.call(this,l,o);return dmy(this);};
+  P.toLocaleString=function(l,o){if(isNaN(this.getTime())||keep(o))return oS.call(this,l,o);
+    if(o&&!o.day&&!o.dateStyle&&(o.hour||o.minute||o.timeStyle))return oS.call(this,l,o);
+    var t=!o||o.hour||o.timeStyle;return t?dmy(this)+', '+two(this.getHours())+':'+two(this.getMinutes()):dmy(this);};
+  /* Label table cells for the phone card layout, and shorten long page intros */
+  var busy=false;
+  function pass(){busy=false;
+    var ts=document.querySelectorAll('main table, #mainContent table');
+    for(var i=0;i<ts.length;i++){var t=ts[i];var ths=t.querySelectorAll('thead th');if(ths.length<4)continue;
+      if(!t.classList.contains('rp-tbl'))t.classList.add('rp-tbl');
+      var lab=[];for(var j=0;j<ths.length;j++){var span=ths[j].colSpan||1;for(var s=0;s<span;s++)lab.push((ths[j].textContent||'').trim());}
+      var rows=t.querySelectorAll('tbody tr');
+      for(var r=0;r<rows.length;r++){var c=rows[r].children,k=0;for(var x=0;x<c.length;x++){if(!c[x].hasAttribute('data-label'))c[x].setAttribute('data-label',c[x].colSpan>1?'':(lab[k]||''));k+=c[x].colSpan||1;}}}
+    var ps=document.querySelectorAll('.glass h1 + p, .header h2 + p, .header > p, main h1 + p');
+    for(var q=0;q<ps.length;q++){var p=ps[q];if(p.dataset.rpLead)continue;
+      if((p.textContent||'').trim().length<120)continue;p.dataset.rpLead='1';p.classList.add('rp-lead','rp-clamp');
+      p.addEventListener('click',function(e){if(e.target.closest('a,button,input,select'))return;this.classList.toggle('rp-open');});}
+  }
+  function kick(){if(!busy){busy=true;(window.requestAnimationFrame||setTimeout)(pass);}}
+  var mo=new MutationObserver(kick);
+  function start(){mo.observe(document.body,{childList:true,subtree:true});kick();}
+  if(document.body)start();else document.addEventListener('DOMContentLoaded',start);
+})();
+</script>
+
 </head>
 <body>
     <div class="app">
@@ -1852,7 +1928,7 @@
                     `<button type="button" class="sec-row" onclick="app._secOpen('${k}')"><span class="ic">${this._icon(ICON[k] || k)}</span><span class="t"><b>${escHtml(t)}</b><small>${escHtml(sub)}</small></span><span class="go" aria-hidden="true">›</span></button>`).join('')}</div></section>`;
                 const left = [], right = []; let hl = 0, hr = 0;
                 groups.forEach(gr => { const h = gr[1].length + 1; if (hl <= hr) { left.push(gr); hl += h; } else { right.push(gr); hr += h; } });
-                content.innerHTML = `<div class="sec-head"><h2>${escHtml(d.title)}</h2><p>${escHtml(d.sub)}</p></div>` +
+                content.innerHTML = `<form class="dash-search" style="max-width:420px;margin:0 0 14px auto;" onsubmit="event.preventDefault();app._dashSearch(this.q.value)">${this._icon('auditTrail')}<input name="q" placeholder="Where do I find…? or a reference, vendor" aria-label="Where do I find"></form><div class="sec-head"><h2>${escHtml(d.title)}</h2><p>${escHtml(d.sub)}</p></div>` +
                     (groups.length ? `<div class="sec-grid"><div class="sec-col">${left.map(box).join('')}</div><div class="sec-col">${right.map(box).join('')}</div></div>` : '<div class="empty-state"><p>Nothing here for your role.</p></div>');
             },
 
@@ -1977,10 +2053,11 @@
                 return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;" role="img" aria-label="Budget, paid and held by project">${legend}${ticks}${bars}</svg>`;
             },
             _dashStatusPill(st) {
-                const m = { paid: ['Paid', '#E8F3EC', '#1B5E20'], finance_approved: ['Approved', '#E3F2FD', '#1B4D8E'], reviewed: ['Reviewed', '#EDE7F6', '#4527A0'], pending: ['Pending', '#FFF4E5', '#92400E'],
-                    rejected: ['Rejected', '#FDECEA', '#A8321C'], approved: ['Approved', '#E3F2FD', '#1B4D8E'], closed: ['Closed', '#F3F4F6', '#4B5563'],
-                    returned: ['Returned', '#FEF3C7', '#B45309'], security_review: ['Security review', '#EDE7F6', '#4527A0'], cancelled: ['Cancelled', '#F3F4F6', '#6B7280'], withdrawn: ['Withdrawn', '#F3F4F6', '#6B7280'],
-                    variance_review: ['Cost review', '#FFF4E5', '#92400E'], variance_rejected: ['Cost rejected', '#FDECEA', '#A8321C'] }[st] || [st || '—', '#F3F4F6', '#4B5563'];
+                // green = done, amber = waiting, red = returned or refused, grey = with someone else / ended
+                const m = { paid: ['Paid', '#DCEFE3', '#1B5E3A'], finance_approved: ['Approved by Finance', '#E8EEF0', '#37474F'], reviewed: ['Reviewed', '#E8EEF0', '#37474F'], pending: ['Pending', '#FFF1D6', '#7A4A00'],
+                    rejected: ['Rejected', '#FDE2DC', '#9A2A12'], approved: ['Approved', '#DCEFE3', '#1B5E3A'], closed: ['Closed', '#DCEFE3', '#1B5E3A'],
+                    returned: ['Returned', '#FDE2DC', '#9A2A12'], security_review: ['Security review', '#FFF1D6', '#7A4A00'], cancelled: ['Cancelled', '#F3F4F6', '#4B5563'], withdrawn: ['Withdrawn', '#F3F4F6', '#4B5563'],
+                    variance_review: ['Cost review', '#FFF1D6', '#7A4A00'], variance_rejected: ['Cost rejected', '#FDE2DC', '#9A2A12'] }[st] || [st || '—', '#F3F4F6', '#4B5563'];
                 return `<span class="st-pill" style="background:${m[1]};color:${m[2]};">${escHtml(m[0])}</span>`;
             },
             _dashRecent(mgr) {
@@ -2075,7 +2152,7 @@
             },
             async renderExceptions(content) {
                 if (!this._oversightRole()) { content.innerHTML = '<div class="empty-state"><h3>Not available</h3></div>'; return; }
-                content.innerHTML = '<div class="header"><h2>Exceptions</h2><p>Loading…</p></div>';
+                content.innerHTML = '<div class="header"><h2>Exceptions</h2><p>Loading…</p></div><div class="rp-skel" role="status" aria-label="Loading"><i></i><i></i><i></i><i></i><i></i></div>';
                 const { data, error } = await supabaseClient.rpc('fms_exceptions');
                 if (error) {
                     content.innerHTML = `<div class="header"><h2>Exceptions</h2></div><div class="alert-badge danger">Could not load the exceptions report: ${escHtml(error.message)}. Has fms_exceptions.sql been run?</div>`;
@@ -2145,7 +2222,7 @@
             async renderBudgetLog(content, code) {
                 if (!this._oversightRole()) { content.innerHTML = '<div class="empty-state"><h3>Not available</h3></div>'; return; }
                 if (code !== undefined) this._pblProject = code || '';
-                content.innerHTML = '<div class="header"><h2>Budget changes</h2><p>Loading…</p></div>';
+                content.innerHTML = '<div class="header"><h2>Budget changes</h2><p>Loading…</p></div><div class="rp-skel" role="status" aria-label="Loading"><i></i><i></i><i></i><i></i><i></i></div>';
                 const { data, error } = await supabaseClient.rpc('project_budget_log_list', { p_code: null });
                 if (error) {
                     content.innerHTML = `<div class="header"><h2>Budget changes</h2></div><div class="alert-badge danger">Could not load the budget changes log: ${escHtml(error.message)}. Has fms_budget_log.sql been run?</div>`;
@@ -2370,8 +2447,24 @@
                 const el = document.getElementById('dashQueue'); if (el) el.innerHTML = this._dashQueueRows(rows.concat(extra));
             },
             // Search by reference (CN, PAY, PO, GRR, VR, SR, PP, RET) or by vendor / activity
+            // Screens this person can open, matched by name, description or common words
+            _FIND_KW: { payroll: 'salary salaries pay staff monthly', fleet: 'vehicle car trip driver fuel odometer transport', store: 'items stock bulk release', reports: 'budget spending expense downloads burn',
+                procPlans: 'procurement plan po purchase', staffadmin: 'add staff exit access archive', retirement: 'retire receipts advance unretired', payment: 'pay request advance money',
+                conceptNote: 'cn activity budget plan new', myConceptNotes: 'cn my concept notes', exceptions: 'rule broken', budgetLog: 'budget change edit', auditTrail: 'history who did log',
+                superAdmin: 'all records overview system', quarterlyReport: 'quarter', donorPortal: 'donor', approvals: 'approve sign waiting pending', '@expense': 'expense tracker budget line', '@tracker': 'project tracker grant milestone' },
+            _findScreens(q) {
+                const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean); if (!words.length) return [];
+                const out = [], seen = {};
+                const add = (k, t, sub, where) => { if (seen[k]) return; const hay = (t + ' ' + sub + ' ' + (this._FIND_KW[k] || '')).toLowerCase();
+                    if (words.every(w => hay.includes(w))) { seen[k] = 1; out.push({ k, t, sub, where }); } };
+                Object.keys(this._SECTIONS).forEach(sec => this._secVisibleGroups(sec).forEach(([g, rows]) => rows.forEach(([k, t, sub]) => add(k, t, sub, this._SECTIONS[sec].title + ' › ' + g))));
+                add('approvals', 'Approvals', 'Items waiting for your approval', 'Menu');
+                return out.slice(0, 8);
+            },
             async _dashSearch(q) {
                 q = String(q || '').trim(); if (!q) return;
+                const scr = /^(CN|PP-|VR-|SR-|PAY|PO-|GRR)/i.test(q) ? [] : this._findScreens(q);
+                const scrHtml = scr.length ? `<p style="font-size:13px;font-weight:700;margin:0 0 6px;">Screens</p>` + scr.map(x => `<div class="q-row" onclick="document.getElementById('dsOverlay').remove();app._secOpen('${x.k}')"><span><b style="background:none;color:var(--text);padding:0;font-size:14px;">${escHtml(x.t)}</b> <span style="font-size:13px;">${escHtml(x.where)} · ${escHtml(x.sub)}</span></span></div>`).join('') + '<p style="font-size:13px;font-weight:700;margin:14px 0 6px;">Records</p>' : '';
                 const up = q.toUpperCase();
                 if (/^(CN|PP-|VR-|SR-)/.test(up)) {
                     const cn = (this.data.conceptNotes || []).find(c => c.refNumber.toUpperCase() === up);
@@ -2387,8 +2480,8 @@
                     const hay = [p.refNumber, p.accountName, p.staffName, p.justification].join(' ').toUpperCase();
                     if (hay.includes(up) && p.conceptNoteRef) hits.push({ ref: p.refNumber, title: p.justification ? String(p.justification).slice(0, 80) : 'Payment', sub: [p.conceptNoteRef, '₦' + Number(p.amount || 0).toLocaleString(), p.accountName].filter(Boolean).join(' · '), status: p.status, go: `app.viewConceptNoteDetails('${p.conceptNoteRef}')` });
                 });
-                const inner = hits.length ? hits.slice(0, 40).map(h => `<div class="q-row" onclick="document.getElementById('dsOverlay').remove();${h.go}"><span><b style="background:none;color:var(--text);padding:0;font-size:13px;">${escHtml(h.ref)}</b> ${escHtml(h.title || '')}<div style="font-size:11px;color:var(--text-muted);">${escHtml(h.sub)}</div></span><span class="st-pill" style="background:#EEF2EF;">${escHtml(h.status || '')}</span></div>`).join('')
-                    : '<p style="font-size:13px;">Nothing found. Try a reference number (CN…, PAY…, PO-…, GRR-…) or part of a vendor or activity name.</p>';
+                const inner = scrHtml + (hits.length ? hits.slice(0, 40).map(h => `<div class="q-row" onclick="document.getElementById('dsOverlay').remove();${h.go}"><span><b style="background:none;color:var(--text);padding:0;font-size:13px;">${escHtml(h.ref)}</b> ${escHtml(h.title || '')}<div style="font-size:11px;color:var(--text-muted);">${escHtml(h.sub)}</div></span><span class="st-pill" style="background:#EEF2EF;">${escHtml(h.status || '')}</span></div>`).join('')
+                    : '<p style="font-size:13px;">' + (scr.length ? 'No records match.' : 'Nothing found. Try a screen name (payroll, fleet, retirement), a reference number (CN…, PAY…, PO-…, GRR-…) or part of a vendor or activity name.') + '</p>');
                 this._fleetModal('dsOverlay', `🔎 Results for “${escHtml(q)}” (${hits.length})`, `<div style="max-height:60vh;overflow:auto;">${inner}</div>`, "document.getElementById('dsOverlay').remove()", 'Close');
             },
             // "Needs attention" rows for the BO, ED and Finance (icons, full amounts)
@@ -2561,7 +2654,7 @@
                     <div class="dash-top">
                         <div class="dash-hello"><div class="d">${new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}</div><h2>${greeting}, ${escHtml(this.currentUser.split(' ')[0])}</h2></div>
                         <div class="dash-tools">
-                            <form class="dash-search" onsubmit="event.preventDefault();app._dashSearch(this.q.value)">${this._icon('auditTrail')}<input name="q" placeholder="Search a reference or vendor" aria-label="Search"></form>
+                            <form class="dash-search" onsubmit="event.preventDefault();app._dashSearch(this.q.value)">${this._icon('auditTrail')}<input name="q" placeholder="Where do I find…? or a reference, vendor" aria-label="Where do I find, or search a reference"></form>
                             <div class="dash-new" id="dashNew"><button type="button" onclick="document.getElementById('dashNew').classList.toggle('open')">＋ New</button>
                                 <div class="menu">
                                     <button onclick="app.showView('conceptNote')">Concept note</button><button onclick="app.showView('payment')">Payment request</button>
@@ -2572,7 +2665,7 @@
                     ${this._returnedCNBanner()}
                     <div id="pendingSigningAlert"></div>
                     ${isLocked ? `<div class="alert-badge danger">⚠️ Your account is locked: ${unretiredPayments.length >= 2 ? `${unretiredPayments.length} unretired advances` : `Retirement overdue by ${Math.floor((Date.now() - new Date(overdueRetirements[0].paidDate)) / (1000 * 60 * 60 * 24))} days`}</div>` : ''}
-                    ${myConceptNotes.length === 0 && myPayments.length === 0 && myRetirements.length === 0 ? `<div style="background: linear-gradient(135deg, var(--primary-light), var(--primary)); padding: 48px; border-radius: 16px; text-align: center; color: white; margin-bottom: 32px;"><h2 style="font-size: 28px; margin-bottom: 16px; font-family: 'Plus Jakarta Sans', sans-serif;">Welcome to RAHAMA FMS! 🎉</h2><p style="font-size: 16px; opacity: 0.95; max-width: 600px; margin: 0 auto 24px;">You're all set to start managing your financial workflows. Create your first concept note to get started.</p><button onclick="app.showView('conceptNote')" class="btn" style="background: white; color: var(--primary); padding: 16px 32px; font-size: 16px; font-weight: 700; border: none; border-radius: 8px; cursor: pointer; box-shadow: 0 4px 12px rgba(0,0,0,0.15);">Create Your First Concept Note →</button></div>` : ''}
+                    ${this.getUserRole() === 'staff' && myConceptNotes.length === 0 && myPayments.length === 0 && myRetirements.length === 0 ? `<div style="background: linear-gradient(135deg, var(--primary-light), var(--primary)); padding: 48px; border-radius: 16px; text-align: center; color: white; margin-bottom: 32px;"><h2 style="font-size: 28px; margin-bottom: 16px; font-family: 'Plus Jakarta Sans', sans-serif;">Welcome to RAHAMA FMS! 🎉</h2><p style="font-size: 16px; opacity: 0.95; max-width: 600px; margin: 0 auto 24px;">You're all set to start managing your financial workflows. Create your first concept note to get started.</p><button onclick="app.showView('conceptNote')" class="btn" style="background: white; color: var(--primary); padding: 16px 32px; font-size: 16px; font-weight: 700; border: none; border-radius: 8px; cursor: pointer; box-shadow: 0 4px 12px rgba(0,0,0,0.15);">Create Your First Concept Note →</button></div>` : ''}
                     <div class="dash-grid dash-top2">
                         <section class="dbox"><h3>Waiting for you <span id="dashQueueCount" class="h-note"></span></h3><div class="dbox-in" id="dashQueue">${approver || seesBudget ? this._dashQueueHtml() : this._dashQueueRows(this._dashMyRows())}</div></section>
                         <section class="dbox"><h3>Quick actions</h3>${this._dashQuickActions()}</section>
@@ -7516,7 +7609,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 if (!['finance','finance_manager','GrantsCompliance','reconciliation','budgetOwner','ed'].includes(role)) {
                     content.innerHTML = '<div class="empty-state"><h3>Access Denied</h3></div>'; return;
                 }
-                content.innerHTML = '<div class="header"><h2>🏦 Bank Reconciliation</h2><p>Loading…</p></div><div class="loading-spinner"><i class="fas fa-spinner fa-spin"></i></div>';
+                content.innerHTML = '<div class="header"><h2>🏦 Bank Reconciliation</h2><p>Loading…</p></div><div class="rp-skel" role="status" aria-label="Loading"><i></i><i></i><i></i><i></i><i></i></div>';
                 const { data: payments } = await supabaseClient.from('payments').select(await app._lightCols('payments')).eq('status','paid').order('paidDate',{ascending:false});
                 const unreconciled = (payments||[]).filter(p => !p.bankReconciled);
                 const reconciled   = (payments||[]).filter(p => p.bankReconciled);
@@ -9310,7 +9403,7 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
             },
             async renderProcPlans(content) {
                 if (!this._ppRoles().includes(this.getUserRole())) { content.innerHTML = '<div class="empty-state"><h3>Not available</h3></div>'; return; }
-                content.innerHTML = '<div class="header"><h2>📋 Procurement Plans</h2><p>Loading…</p></div>';
+                content.innerHTML = '<div class="header"><h2>📋 Procurement Plans</h2><p>Loading…</p></div><div class="rp-skel" role="status" aria-label="Loading"><i></i><i></i><i></i><i></i><i></i></div>';
                 const plans = await this._loadProcPlans();
                 const isProc = this.getUserRole() === 'procurement';
                 const mine = plans.filter(p => this._ppWaitsForMe(p) || (isProc && p.status === 'returned'));
@@ -9616,7 +9709,7 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
             async viewProcPlan(ref) {
                 const content = document.getElementById('mainContent');
                 document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('active', b.dataset.view === 'procPlans'));
-                content.innerHTML = '<div class="header"><h2>📋 Procurement plan</h2><p>Loading…</p></div>';
+                content.innerHTML = '<div class="header"><h2>📋 Procurement plan</h2><p>Loading…</p></div><div class="rp-skel" role="status" aria-label="Loading"><i></i><i></i><i></i><i></i><i></i></div>';
                 const { data: p } = await supabaseClient.from('procurement_plans').select('*').eq('ref', ref).single();
                 if (!p) { content.innerHTML = '<div class="empty-state"><h3>Plan not found</h3></div>'; return; }
                 const [{ data: items }, { data: sigs }] = await Promise.all([
@@ -9813,7 +9906,7 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
             },
             async renderFleet(content, tab) {
                 tab = tab || this._fleetTab || 'requests'; this._fleetTab = tab;
-                content.innerHTML = '<div class="header"><h2>🚗 Fleet</h2><p>Loading…</p></div>';
+                content.innerHTML = '<div class="header"><h2>🚗 Fleet</h2><p>Loading…</p></div><div class="rp-skel" role="status" aria-label="Loading"><i></i><i></i><i></i><i></i><i></i></div>';
                 const F = await this._loadFleet();
                 const over = this._fleetOverseer(), mgr = this._fleetManager();
                 const vName = id => { const v = F.vehicles.find(x => x.id === id); return v ? v.name + (v.plate ? ' (' + v.plate + ')' : '') : ''; };
@@ -10572,7 +10665,7 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
             // ---------- Prepare / edit
             async openPayrollForm(id) {
                 const content = document.getElementById('mainContent');
-                content.innerHTML = '<div class="empty-state"><p>Loading…</p></div>';
+                content.innerHTML = '<div class="empty-state"><p>Loading…</p></div><div class="rp-skel" role="status" aria-label="Loading"><i></i><i></i><i></i><i></i><i></i></div>';
                 const [pj, ls] = await Promise.all([supabaseClient.rpc('payroll_projects'), supabaseClient.rpc('payroll_list')]);
                 if (pj.error) { alert(pj.error.message); return this.renderPayroll(content); }
                 this._prProjects = pj.data || []; this._prLines = {};
@@ -10876,7 +10969,7 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
 
             async renderStore(content, tab) {
                 tab = tab || this._storeTab || 'stock'; this._storeTab = tab;
-                content.innerHTML = '<div class="header"><h2>📦 Store</h2><p>Loading…</p></div>';
+                content.innerHTML = '<div class="header"><h2>📦 Store</h2><p>Loading…</p></div><div class="rp-skel" role="status" aria-label="Loading"><i></i><i></i><i></i><i></i><i></i></div>';
                 const [S, unsAll] = await Promise.all([this._loadStore(), tab === 'requests' ? this._myUnsigned() : Promise.resolve({})]);
                 const over = this._storeOverseer(), isProc = this.getUserRole() === 'procurement';
                 const item = id => S.stock.find(x => x.item_id === id) || {};
@@ -13869,5 +13962,37 @@ _recalcVendorTotal() {
             });
         });
     </script>
+<style>
+.fms-bnav{display:none}
+@media (max-width: 860px){
+  .fms-bnav{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));position:fixed;left:0;right:0;bottom:0;z-index:7900;background:#FFFFFF;border-top:1px solid #E1E9E4;padding-bottom:env(safe-area-inset-bottom)}
+  .fms-bnav button{height:64px;border:0;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font:600 12px 'Plus Jakarta Sans',system-ui,sans-serif;color:#4B5A52;position:relative}
+  .fms-bnav button svg{width:22px;height:22px}
+  .fms-bnav button.on{color:#173D2B;font-weight:800}
+  .fms-bnav .b{position:absolute;top:6px;left:56%;min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;border-radius:9px;background:#C2410C;color:#fff;font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center}
+  body{padding-bottom:72px}
+}
+</style>
+<nav class="fms-bnav" id="fmsBottomNav" aria-label="Main menu"></nav>
+<script>
+/* Phones: the five main menu items as a bottom menu (the ☰ menu keeps Settings and the rest) */
+(function(){
+  function build(){
+    var src=document.querySelectorAll('#mainNav > li > button[data-view]'),bar=document.getElementById('fmsBottomNav');if(!bar||!src.length||typeof app==='undefined'||!app._icon){later();return false;}
+    var keep=['dashboard','secMywork','approvals','secOps','secReports'],html='';
+    src.forEach(function(b){var v=b.dataset.view;if(keep.indexOf(v)<0)return;var li=b.parentElement;if(li&&li.style.display==='none')return;
+      var label=(b.childNodes.length?Array.prototype.filter.call(b.childNodes,function(n){return n.nodeType===3;}).map(function(n){return n.textContent;}).join('').trim():'')||b.textContent.trim();
+      var num=(b.textContent.match(/(\d+)\s*$/)||[])[1];
+      html+='<button type="button" data-v="'+v+'" class="'+(b.classList.contains('active')?'on':'')+'">'+app._icon(b.dataset.icon||'dashboard')+'<span>'+label.replace(/\d+\s*$/,'')+'</span>'+(num&&num!=='0'?'<span class="b">'+num+'</span>':'')+'</button>';});
+    bar.innerHTML=html;
+    bar.querySelectorAll('button').forEach(function(x){x.onclick=function(){var t=document.querySelector('#mainNav > li > button[data-view="'+x.dataset.v+'"]');if(t)t.click();window.scrollTo(0,0);};});
+    return true;
+  }
+  var t=null;function later(){clearTimeout(t);t=setTimeout(build,120);}
+  function start(){var nav=document.getElementById('mainNav');if(!nav){setTimeout(start,500);return;}
+    new MutationObserver(later).observe(nav,{subtree:true,childList:true,attributes:true,characterData:true});later();}
+  start();
+})();
+</script>
 </body>
 </html>
