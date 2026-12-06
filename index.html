@@ -2397,8 +2397,18 @@
                 const out = [], rets = this.data.retirements || [];
                 const od = (this.data.payments || []).filter(p => p.status === 'paid' && this._isStaffAdvance(p) && p.paidDate && (Date.now() - new Date(p.paidDate)) > 5 * 86400000 && !rets.find(r => r.paymentRef === p.refNumber && r.status !== 'rejected'));
                 if (od.length) { const st = this._dashRetireStats(); out.push(row('red', 'alert', `${od.length} advance${od.length > 1 ? 's' : ''} overdue for retirement`, this._nairaFull(od.reduce((s, p) => s + Number(p.amount || 0), 0)) + (st.pct != null ? ` · ${st.pct}% retired on time` : ''), 'app._dashOverdueList(true)')); }
-                if (this._dashSeesBudget()) (this.data.projects || []).map(pr => this._dashProjectFigures(pr)).filter(b => b.budget > 0 && b.committed / b.budget >= 0.9)
-                    .forEach(b => out.push(row('amber', 'reports', `${escHtml(b.code)} ${escHtml(b.name || '')} at ${Math.round(b.committed / b.budget * 100)}% of budget`, `${this._nairaFull(b.left)} left of ${this._nairaFull(b.budget)}`, "app.showView('reports')")));
+                // Budget burn alerts (fms_budget_alerts.sql): projects and budget lines at 80% / 100%, grants ending in 60 / 30 days
+                if (['budgetOwner', 'ed', 'finance', 'finance_manager'].includes(this.getUserRole())) setTimeout(async () => {
+                    const el = () => document.getElementById('dashAttn');
+                    const add = html => { const e = el(); if (!e || !html) return; if (e.querySelector('.w-empty')) e.innerHTML = ''; e.insertAdjacentHTML('afterbegin', html); };
+                    try {
+                        const { data, error } = await this._rpcCached('fms_budget_alerts'); if (error) throw error;
+                        this._budgetAlerts = Array.isArray(data) ? data : [];
+                        add(this._budgetAlerts.map(a => this._budgetAlertRow(a, row)).join(''));
+                    } catch (e) {   // not set up yet: the earlier 90% check
+                        if (this._dashSeesBudget()) add((this.data.projects || []).map(pr => this._dashProjectFigures(pr)).filter(b => b.budget > 0 && b.committed / b.budget >= 0.9)
+                            .map(b => row('amber', 'reports', `${escHtml(b.code)} ${escHtml(b.name || '')} at ${Math.round(b.committed / b.budget * 100)}% of budget`, `${this._nairaFull(b.left)} left of ${this._nairaFull(b.budget)}`, "app.showView('reports')")).join(''));
+                    } }, 0);
                 setTimeout(async () => {
                     try { const [x, y] = await Promise.all([this._rpcCached('vendor_payments_awaiting_grr'), this._rpcCached('grr_signatures_outstanding')]);
                         const k = (Array.isArray(x && x.data) ? x.data.length : 0) + (Array.isArray(y && y.data) ? y.data.length : 0);
@@ -2407,6 +2417,56 @@
                         el.insertAdjacentHTML('beforeend', row('amber', 'alert', `${k} missing vendor signature${k > 1 ? 's' : ''}`, 'On issued purchase orders and goods received notes', "const d=document.getElementById('dashAlertDetails');if(d){d.open=true;d.scrollIntoView({behavior:'smooth'});}"));
                     } catch (e) {} }, 0);
                 return out.length ? out.join('') : '<div class="w-empty">' + this._icon('approvals') + '<span>Nothing needs attention.</span></div>';
+            },
+            // Running costs per vehicle: fuel use (km per litre), fuel and maintenance cost per km, trips with unusual fuel use, service due by distance
+            _fleetCostsHtml(F) {
+                const per = this._fleetCostPeriod || 'year';
+                const from = per === 'year' ? new Date(new Date().getFullYear(), 0, 1) : per === '12m' ? new Date(Date.now() - 365 * 86400000) : new Date(0);
+                const N = v => this._money(v), K = v => Number(v || 0).toLocaleString(undefined, { maximumFractionDigits: 1 });
+                const inP = d => d && new Date(d) >= from;
+                const median = a => { const x = [...a].sort((p, q) => p - q); const m = Math.floor(x.length / 2); return x.length ? (x.length % 2 ? x[m] : (x[m - 1] + x[m]) / 2) : null; };
+                const flags = [], rows = F.vehicles.map(v => {
+                    const trips = F.reqs.filter(r => r.vehicle_id === v.id && r.odometer_in != null && r.odometer_out != null && inP(r.in_at || r.return_at))
+                        .map(r => ({ r, km: Math.max(0, Number(r.odometer_in) - Number(r.odometer_out)), l: Number(r.fuel_litres || 0), fc: Number(r.fuel_cost || 0) }));
+                    const fuelled = trips.filter(t => t.l > 0 && t.km > 0), eff = fuelled.map(t => t.km / t.l), med = median(eff);
+                    const km = trips.reduce((s, t) => s + t.km, 0), litres = trips.reduce((s, t) => s + t.l, 0), fuel = trips.reduce((s, t) => s + t.fc, 0);
+                    const maint = F.maint.filter(m => m.vehicle_id === v.id && inP(m.done_on)).reduce((s, m) => s + Number(m.cost || 0), 0);
+                    const kmL = fuelled.length ? fuelled.reduce((s, t) => s + t.km, 0) / fuelled.reduce((s, t) => s + t.l, 0) : null;
+                    trips.forEach(t => {
+                        if (t.l > 0 && t.km === 0) flags.push({ v, t, why: `${K(t.l)} L of fuel but no distance recorded` });
+                        else if (med && fuelled.length >= 3 && t.l > 0 && t.km / t.l < med * 0.75) flags.push({ v, t, why: `${K(t.km / t.l)} km/L, against ${K(med)} km/L usual for this vehicle (${Math.round((1 - t.km / t.l / med) * 100)}% lower)` });
+                    });
+                    const d = F.maint.filter(m => m.vehicle_id === v.id && (m.next_due_on || m.next_due_km)).sort((a, b) => String(b.done_on).localeCompare(String(a.done_on)))[0];
+                    const left = d && d.next_due_km ? Number(d.next_due_km) - Number(v.odometer || 0) : null;
+                    const days = d && d.next_due_on ? Math.ceil((new Date(d.next_due_on) - Date.now()) / 86400000) : null;
+                    const svc = !d ? null : { d, left, days, state: (left !== null && left <= 0) || (days !== null && days < 0) ? 'over' : (left !== null && left <= 500) || (days !== null && days <= 14) ? 'soon' : 'ok' };
+                    return { v, n: trips.length, km, litres, fuel, maint, kmL, fuelKm: km ? fuel / km : null, allKm: km ? (fuel + maint) / km : null, svc };
+                });
+                const svcTxt = s => !s ? '<span style="color:#999;">No service due recorded</span>' : `<span style="color:${s.state === 'over' ? '#B91C1C' : s.state === 'soon' ? '#B45309' : '#555'};font-weight:${s.state === 'ok' ? 400 : 700};">${s.state === 'over' ? '⚠ ' : ''}${escHtml(s.d.kind.charAt(0).toUpperCase() + s.d.kind.slice(1))} ${s.state === 'over' ? 'overdue' : s.state === 'soon' ? 'due soon' : 'next'}: ${s.left !== null ? (s.left <= 0 ? K(-s.left) + ' km past' : 'in ' + K(s.left) + ' km') : ''}${s.left !== null && s.days !== null ? ' or ' : ''}${s.days !== null ? (s.days < 0 ? Math.abs(s.days) + ' days ago' : 'in ' + s.days + ' days') : ''}</span>`;
+                const P = (k, l) => `<button type="button" class="action-btn ${per === k ? 'approve' : 'view'}" onclick="app._fleetCostPeriod='${k}';app.renderFleet(document.getElementById('mainContent'),'costs')">${l}</button>`;
+                const svcDue = rows.filter(x => x.svc && x.svc.state !== 'ok');
+                return `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:12px;"><span style="font-size:13px;font-weight:700;">Period:</span>${P('year', 'This year')}${P('12m', 'Last 12 months')}${P('all', 'All time')}</div>
+                    ${svcDue.length ? `<div style="background:#FFF8E1;border:2px solid #F59E0B;border-radius:12px;padding:12px 16px;margin-bottom:14px;"><b style="color:#92400E;">Service due</b>${svcDue.map(x => `<div style="font-size:13px;margin-top:6px;"><b>${escHtml(x.v.name)}</b>${x.v.plate ? ' (' + escHtml(x.v.plate) + ')' : ''} · odometer ${K(x.v.odometer)} km · ${svcTxt(x.svc)}</div>`).join('')}</div>` : ''}
+                    <div class="table-container"><table><thead><tr><th>Vehicle</th><th class="num">Trips</th><th class="num">Km</th><th class="num">Fuel (L)</th><th class="num">km per litre</th><th class="num">Fuel cost</th><th class="num">Fuel per km</th><th class="num">Maintenance</th><th class="num">Fuel + maintenance per km</th><th>Next service</th></tr></thead><tbody data-nopg="1">
+                    ${rows.map(x => `<tr><td><b>${escHtml(x.v.name)}</b><div style="font-size:11px;color:#777;">${escHtml(x.v.plate || '')}</div></td><td class="num">${x.n}</td><td class="num">${K(x.km)}</td><td class="num">${K(x.litres)}</td>
+                        <td class="num"><b>${x.kmL !== null ? K(x.kmL) : '—'}</b></td><td class="num">${N(x.fuel)}</td><td class="num">${x.fuelKm !== null ? N(x.fuelKm) : '—'}</td><td class="num">${N(x.maint)}</td><td class="num">${x.allKm !== null ? N(x.allKm) : '—'}</td><td style="font-size:12px;">${svcTxt(x.svc)}</td></tr>`).join('') || '<tr><td colspan="10">No vehicles yet.</td></tr>'}
+                    </tbody></table></div>
+                    <p style="font-size:12px;color:#666;margin:6px 0 18px;">km per litre uses trips with both a distance and fuel recorded. Maintenance is the cost logged under Maintenance in the period.</p>
+                    <h3 style="margin:0 0 8px;font-family:'Plus Jakarta Sans', sans-serif;">Trips with unusual fuel use${flags.length ? ` (${flags.length})` : ''}</h3>
+                    ${flags.length ? `<div class="table-container"><table><thead><tr><th>Request</th><th>Vehicle</th><th>Date</th><th class="num">Km</th><th class="num">Fuel (L)</th><th class="num">Fuel cost</th><th>Why flagged</th></tr></thead><tbody data-nopg="1">
+                        ${flags.map(f => `<tr><td><a href="#" onclick="app.viewFleetRequest('${escHtml(f.t.r.ref)}');return false;"><b>${escHtml(f.t.r.ref)}</b></a><div style="font-size:11px;color:#777;">${escHtml(f.t.r.requested_by || '')}</div></td><td>${escHtml(f.v.name)}</td><td style="font-size:12px;">${this._dt(f.t.r.out_at || f.t.r.depart_at)}</td>
+                            <td class="num">${K(f.t.km)}</td><td class="num">${K(f.t.l)}</td><td class="num">${N(f.t.fc)}</td><td style="font-size:12px;color:#B45309;">${escHtml(f.why)}</td></tr>`).join('')}</tbody></table></div>
+                        <p style="font-size:12px;color:#666;margin-top:6px;">A flag is a prompt to check the fuel receipt and the odometer photos, not proof of misuse. A vehicle needs 3 trips with fuel recorded before its usual fuel use is known.</p>`
+                    : '<p style="font-size:13px;color:#666;">None in this period.</p>'}`;
+            },
+            _budgetAlertRow(a, row) {
+                const N = v => this._nairaFull(v), D = d => new Date(d + 'T12:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+                if (a.kind === 'project') return row(a.level === '100' ? 'red' : 'amber', 'reports', `${escHtml(a.project_code)} ${escHtml(a.project_name || '')}: ${a.pct}% of budget committed`,
+                    `${N(a.used)} of ${N(a.budget)}${a.level === '100' ? ' · new concept notes are blocked' : ` · ${N(a.budget - a.used)} left`}`, "app.showView('reports')");
+                if (a.kind === 'line') return row(a.level === '100' ? 'red' : 'amber', 'reports', `Budget line ${escHtml(a.line_key)} ${escHtml(a.line_name || '')}: ${a.pct}% spent`,
+                    `${escHtml(a.project_name)} · ${N(a.used)} of ${N(a.budget)}`, "app.showView('reports')");
+                return row(a.level === '60d' ? 'amber' : 'red', 'clock', `${escHtml(a.project_code)} ${escHtml(a.project_name || '')} ${a.days_left < 0 ? 'ended' : 'ends'} ${D(a.end_date)}`,
+                    a.days_left < 0 ? 'Check unspent funds, open advances and final reporting' : `${a.days_left} days left · check unspent funds, open advances and reporting`, "app.showView('reports')");
             },
             // Your own items (returned, retirements due) and unread notifications: shown to everyone
             // Spending by cost type (paid this year), by the cost type of each payment's concept note.
@@ -9761,7 +9821,7 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
                 const { data: gapsData } = over ? await supabaseClient.from('fleet_gaps').select('*').order('found_at', { ascending: false }).then(r => r, () => ({ data: [] })) : { data: [] };
                 const gaps = gapsData || [];
                 const openGaps = gaps.filter(g => ['open', 'explained', 'rejected'].includes(g.status));
-                const tabs = [['requests', '🗓 Requests'], ...(over ? [['vehicles', '🚙 Vehicles'], ['drivers', '🧑‍✈️ Drivers'], ['maintenance', '🔧 Maintenance'], ['gaps', `⚠ Unaccounted km${openGaps.length ? ' (' + openGaps.length + ')' : ''}`]] : [])];
+                const tabs = [['requests', '🗓 Requests'], ...(over ? [['vehicles', '🚙 Vehicles'], ['drivers', '🧑‍✈️ Drivers'], ['maintenance', '🔧 Maintenance'], ['costs', '⛽ Running costs'], ['gaps', `⚠ Unaccounted km${openGaps.length ? ' (' + openGaps.length + ')' : ''}`]] : [])];
                 let body = '';
                 if (tab === 'requests') {
                     const mine = F.reqs.filter(r => this._frWaitsForMe(r));
@@ -9790,15 +9850,18 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
                         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px;">${F.vehicles.map(v => {
                             const d = due(v); const km = d && d.next_due_km ? Number(d.next_due_km) - Number(v.odometer) : null;
                             const late = d && ((d.next_due_on && new Date(d.next_due_on) < new Date()) || (km !== null && km <= 0));
-                            const trips = F.reqs.filter(r => r.vehicle_id === v.id && r.status === 'completed');
+                            const soon = d && !late && ((d.next_due_on && new Date(d.next_due_on) - Date.now() < 14 * 86400000) || (km !== null && km <= 500));
+                            const trips = F.reqs.filter(r => r.vehicle_id === v.id && r.odometer_in != null && r.odometer_out != null);
                             const kmRun = trips.reduce((s, r) => s + Math.max(0, Number(r.odometer_in || 0) - Number(r.odometer_out || 0)), 0);
                             return `<div style="background:#fff;border:1px solid var(--border);border-radius:12px;padding:14px 16px;">
                                 <div style="display:flex;justify-content:space-between;gap:8px;"><b>${escHtml(v.name)}</b><span style="font-size:11px;font-weight:700;color:${({ available: '#1B5E20', in_use: '#4527A0', maintenance: '#B45309', retired: '#6B7280' })[v.status]};">${escHtml(({ available: 'Available', in_use: 'On the road', maintenance: 'In maintenance', retired: 'Retired' })[v.status] || v.status)}</span></div>
                                 <div style="font-size:12px;color:#555;margin-top:4px;">${escHtml([v.plate, v.make_model, v.year].filter(Boolean).join(' · ') || '—')}</div>
                                 <div style="font-size:13px;margin-top:8px;">Odometer: <b>${Number(v.odometer || 0).toLocaleString()} km</b></div>
                                 <div style="font-size:12px;color:#555;">${trips.length} trip${trips.length === 1 ? '' : 's'} · ${kmRun.toLocaleString()} km logged</div>
-                                ${d ? `<div style="font-size:12px;margin-top:6px;color:${late ? '#B91C1C' : '#555'};">${late ? '⚠ ' : ''}Next ${escHtml(d.kind)}: ${d.next_due_on ? new Date(d.next_due_on).toLocaleDateString('en-NG') : ''}${d.next_due_on && d.next_due_km ? ' or ' : ''}${d.next_due_km ? Number(d.next_due_km).toLocaleString() + ' km' + (km !== null ? ` (${km > 0 ? km.toLocaleString() + ' km to go' : 'due now'})` : '') : ''}</div>` : ''}
+                                ${d ? `<div style="font-size:12px;margin-top:6px;color:${late ? '#B91C1C' : soon ? '#B45309' : '#555'};font-weight:${late || soon ? 700 : 400};">${late ? '⚠ Overdue: ' : soon ? 'Due soon: ' : ''}Next ${escHtml(d.kind)}: ${d.next_due_on ? new Date(d.next_due_on).toLocaleDateString('en-NG') : ''}${d.next_due_on && d.next_due_km ? ' or ' : ''}${d.next_due_km ? Number(d.next_due_km).toLocaleString() + ' km' + (km !== null ? ` (${km > 0 ? km.toLocaleString() + ' km to go' : 'due now'})` : '') : ''}</div>` : ''}
                                 ${mgr ? `<div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;"><button class="action-btn view" onclick="app.openFleetVehicleForm(${v.id})">Edit</button><button class="action-btn view" onclick="app.openMaintenanceForm(${v.id})">🔧 Log maintenance</button></div>` : ''}</div>`; }).join('')}</div>`;
+                } else if (tab === 'costs') {
+                    body = this._fleetCostsHtml(F);
                 } else if (tab === 'gaps') {
                     const role = this.getUserRole();
                     body = `<p style="font-size:13px;color:#555;margin:0 0 12px;">Kilometres driven between recorded trips, found when the driver records the next departure. Procurement explains each one and charges it to a project; the Budget Owner approves (above her limit she pre-signs and the ED approves) and the charge goes to Finance. The vehicle cannot be assigned again until it is explained.</p>
