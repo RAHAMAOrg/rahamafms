@@ -605,11 +605,19 @@
   table.rp-tbl td:first-child{font-weight:700;text-align:left!important;justify-content:flex-start}
   table.rp-tbl td:first-child::before{display:none}
   button,a.btn,.btn,.action-btn{min-height:44px}
+  /* Phones: action buttons in a card get the full width, one under another, instead of being squeezed beside the label */
+  table.rp-tbl td:has(.action-btn){flex-direction:column!important;align-items:stretch!important;text-align:left!important;gap:8px!important}
+  table.rp-tbl td:has(.action-btn)::before{max-width:none}
+  table.rp-tbl td:has(.action-btn) br{display:none}
+  table.rp-tbl td:has(.action-btn) .action-btn{width:100%!important;min-width:0!important;margin:0!important;white-space:normal!important}
 }
 
 /* FMS: one main button per row (the action waiting for you is solid), status colours with one meaning each */
 .action-btn.approve{background:#173D2B!important;border-color:#173D2B!important;color:#FFFFFF!important}
 .action-btn.approve:hover{background:#0F2C1F!important}
+/* "Approve with Note" is the second choice, so it is outlined, not solid */
+.action-btn.approve[style*="background:none"]{background:#FFFFFF!important;color:#173D2B!important;border:2px solid #173D2B!important}
+.action-btn.approve[style*="background:none"]:hover{background:#EEF4F0!important}
 .status-badge{text-transform:none!important;font-size:12.5px!important;letter-spacing:0!important}
 .status-pending{background:#FFF1D6!important;color:#7A4A00!important}
 .status-approved,.status-paid,.status-retired{background:#DCEFE3!important;color:#1B5E3A!important}
@@ -723,7 +731,7 @@
             if (!b) return;
             if (b.dataset.view) {
                 const t = document.getElementById('topbarTitle');
-                if (t) t.textContent = b.textContent.replace(/^[^A-Za-z]+/, '').trim() || 'RAHAMA FMS';
+                if (t) t.textContent = b.textContent.replace(/^[^A-Za-z]+/, '').replace(/\s*\d+\s*$/, '').trim() || 'RAHAMA FMS';   // leave out the waiting-count badge
             }
             toggleNav(false);
         });
