@@ -1408,7 +1408,7 @@
                                 this.data.conceptNotes = Array.from(cMap.values());
                             }
                         }
-                        const pendingPaymentRefs = this.data.payments.filter(p => ['pending','reviewed','finance_approved'].includes(p.status) && p.conceptNoteRef).map(p => p.conceptNoteRef);
+                        const pendingPaymentRefs = this.data.payments.filter(p => ['procurement_review','pending','reviewed','finance_approved'].includes(p.status) && p.conceptNoteRef).map(p => p.conceptNoteRef);
                         if (pendingPaymentRefs.length > 0) {
                             const { data: linkedCNs } = await supabaseClient.from('concept_notes').select(cnCols).in('refNumber', pendingPaymentRefs);
                             if (linkedCNs) {
@@ -1440,7 +1440,7 @@
             _financeOfficerForStage(stage) { return this._financeOfficersForStage(stage).join(' or ') || null; },
             _canActOnFinanceStage(stage) { return this.getFinanceStage(this.currentUser) === stage; },
             _financeStatusLabel(status) {
-                return { pending: 'Awaiting Review', reviewed: 'Awaiting Approval', finance_approved: 'Awaiting Authorization', paid: 'Paid', approved: 'Approved', rejected: 'Rejected' }[status] || status;
+                return { procurement_review: 'With Procurement Lead', pending: 'Awaiting Review', reviewed: 'Awaiting Approval', finance_approved: 'Awaiting Authorization', paid: 'Paid', approved: 'Approved', rejected: 'Rejected' }[status] || status;
             },
             _renderFinancePaymentActions(p) {
                 const stage = this._financeStageForCurrentStatus(p.status);
@@ -2062,7 +2062,7 @@
             },
             _dashStatusPill(st) {
                 // green = done, amber = waiting, red = returned or refused, grey = with someone else / ended
-                const m = { paid: ['Paid', '#DCEFE3', '#1B5E3A'], finance_approved: ['Approved by Finance', '#E8EEF0', '#37474F'], reviewed: ['Reviewed', '#E8EEF0', '#37474F'], pending: ['Pending', '#FFF1D6', '#7A4A00'],
+                const m = { paid: ['Paid', '#DCEFE3', '#1B5E3A'], finance_approved: ['Approved by Finance', '#E8EEF0', '#37474F'], reviewed: ['Reviewed', '#E8EEF0', '#37474F'], pending: ['Pending', '#FFF1D6', '#7A4A00'], procurement_review: ['With Procurement Lead', '#FFF1D6', '#7A4A00'],
                     rejected: ['Rejected', '#FDE2DC', '#9A2A12'], approved: ['Approved', '#DCEFE3', '#1B5E3A'], closed: ['Closed', '#DCEFE3', '#1B5E3A'],
                     returned: ['Returned', '#FDE2DC', '#9A2A12'], security_review: ['Security review', '#FFF1D6', '#7A4A00'], cancelled: ['Cancelled', '#F3F4F6', '#4B5563'], withdrawn: ['Withdrawn', '#F3F4F6', '#4B5563'],
                     variance_review: ['Cost review', '#FFF1D6', '#7A4A00'], variance_rejected: ['Cost rejected', '#FDE2DC', '#9A2A12'] }[st] || [st || '—', '#F3F4F6', '#4B5563'];
@@ -2499,6 +2499,14 @@
                 const od = (this.data.payments || []).filter(p => p.status === 'paid' && this._isStaffAdvance(p) && p.paidDate && (Date.now() - new Date(p.paidDate)) > 5 * 86400000 && !rets.find(r => r.paymentRef === p.refNumber && r.status !== 'rejected'));
                 if (od.length) { const st = this._dashRetireStats(); out.push(row('red', 'alert', `${od.length} advance${od.length > 1 ? 's' : ''} overdue for retirement`, this._nairaFull(od.reduce((s, p) => s + Number(p.amount || 0), 0)) + (st.pct != null ? ` · ${st.pct}% retired on time` : ''), 'app._dashOverdueList(true)')); }
                 // Budget burn alerts (fms_budget_alerts.sql): projects and budget lines at 80% / 100%, grants ending in 60 / 30 days
+                if (['procurement', 'ed'].includes(this.getUserRole())) setTimeout(async () => {
+                    try {
+                        const { data, error } = await supabaseClient.rpc('payments_for_proc_lead'); if (error || !Array.isArray(data) || !data.length) return;
+                        const e = document.getElementById('dashAttn'); if (!e) return; if (e.querySelector('.w-empty')) e.innerHTML = '';
+                        const tot = data.reduce((s, p) => s + Number(p.amount || 0), 0);
+                        e.insertAdjacentHTML('afterbegin', row('amber', 'payment', `${data.length} procurement payment${data.length > 1 ? 's' : ''} above ₦1m waiting for your review`, '₦' + tot.toLocaleString() + ' · Finance sees them after you sign', "app.showView('approvals')"));
+                    } catch (err) {}
+                }, 0);
                 if (['budgetOwner', 'ed', 'finance', 'finance_manager'].includes(this.getUserRole())) setTimeout(async () => {
                     const el = () => document.getElementById('dashAttn');
                     const add = html => { const e = el(); if (!e || !html) return; if (e.querySelector('.w-empty')) e.innerHTML = ''; e.insertAdjacentHTML('afterbegin', html); };
@@ -4783,7 +4791,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 const procReqHtml = role === 'procurement' ? (await procReqP) + this._grrSignBox() : '';
                 content.innerHTML = `
                     <div class="header"><h2>My Approvals</h2><p>Items requiring your review and approval</p></div>
-                    ${this._committeeBox()}${this._ppWaitingBox()}${this._fleetWaitingBox()}${this._storeWaitingBox()}
+                    ${this._plWaitingBox()}${this._committeeBox()}${this._ppWaitingBox()}${this._fleetWaitingBox()}${this._storeWaitingBox()}
                     ${procReqHtml}
                     ${pendingConceptNotes.length === 0 && pendingPayments.length === 0 && pendingRetirements.length === 0 ? `<div class="empty-state"><h3>No pending approvals</h3><p>You don't have any items waiting for your approval.</p></div>` : ''}
                     ${(() => {
@@ -7159,7 +7167,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
 
                 const projectStats = scopedProjects.map(project => {
                     const spent = paidPayments.filter(p => p.projectCode === project.code).reduce((s,p) => s+(p.amount||0), 0);
-                    const committed = allPayments.filter(p => p.status === 'pending' && p.projectCode === project.code).reduce((s,p) => s+(p.amount||0), 0);
+                    const committed = allPayments.filter(p => ['procurement_review', 'pending'].includes(p.status) && p.projectCode === project.code).reduce((s,p) => s+(p.amount||0), 0);
                     const remaining = project.budget - spent;
                     const available = project.budget - spent - committed;
                     const percentUsed = project.budget > 0 ? Math.min((spent / project.budget * 100), 100).toFixed(1) : '0.0';
@@ -12788,6 +12796,58 @@ ${vendors.length > 1 ? `
                     <div>PO of ₦${Number(cn.poCommitteeTotal || 0).toLocaleString()} sent by ${escHtml(cn.poCommitteeRequestedBy || '')}${cn.sanctionsScreeningUrl ? ` · <a href="${escHtml(cn.sanctionsScreeningUrl)}" target="_blank" rel="noopener">sanctions screening</a>` : ''}</div>
                     ${this._committeeSeats(cn).map(x => row(x, cn['poCommittee' + x + 'By'], cn['poCommittee' + x + 'At'])).join('')}
                     ${cn.poCommitteeStatus === 'rejected' ? `<div style="color:#B91C1C;">Sent back by ${escHtml(cn.poCommitteeRejectedBy || '')}: ${escHtml(cn.poCommitteeRejectReason || '')}</div>` : ''}</div>`;
+            },
+            // ── Procurement Lead: payments above ₦1m on procurement concept notes, before Finance (fms_payment_procurement_lead.sql)
+            _plWaitingBox() {
+                if (!['procurement', 'ed'].includes(this.getUserRole())) return '';
+                setTimeout(async () => {
+                    const el = document.getElementById('plBox'); if (!el) return;
+                    const { data, error } = await supabaseClient.rpc('payments_for_proc_lead');
+                    if (error || !Array.isArray(data) || !data.length) { el.innerHTML = ''; this._plRows = []; return; }
+                    this._plRows = data;
+                    const sched = p => { let v = []; try { v = JSON.parse(p.paymentScheduleJson || '[]'); } catch (e) {}
+                        return (Array.isArray(v) && v.length ? v.map(x => `${escHtml(x.vendor || '')}: ₦${Number(x.amount || 0).toLocaleString()}`).join('<br>')
+                            : escHtml((p.accountName || '') + (p.bankName ? ' · ' + p.bankName : ''))); };
+                    el.innerHTML = `<div style="background:#FFF8E6;border:2px solid #E8B93A;border-radius:12px;padding:20px;margin-bottom:28px;">
+                        <h3 style="font-family:'Plus Jakarta Sans', sans-serif;margin-bottom:6px;color:#7A4A00;">🧾 Procurement payments above ₦1m waiting for your review (${data.length})</h3>
+                        <p style="font-size:13px;color:#7A4A00;margin-bottom:14px;">Finance does not see these until you sign. Check the vendors, amounts and documents, then sign to send each one to Finance, or send it back with a reason.</p>
+                        <div class="table-container"><table><thead><tr><th>Payment</th><th>Concept note</th><th>Paid to</th><th>Amount</th><th>Requested</th><th>Actions</th></tr></thead><tbody>
+                        ${data.map(p => `<tr>
+                            <td><div><b>${escHtml(p.refNumber)}</b><div style="font-size:11px;color:#6B7280;">${escHtml(p.projectCode || '')}</div></div></td>
+                            <td><div><a href="#" onclick="event.preventDefault();app.viewConceptNoteDetails('${escHtml(p.conceptNoteRef || '')}')">${escHtml(p.conceptNoteRef || '')}</a><div style="font-size:12px;">${escHtml(p.cnTitle || '')}</div><div style="font-size:11px;color:#6B7280;">Raised by ${escHtml(p.cnRaisedBy || p.staffName || '')}${p.poNumber ? ' · PO ' + escHtml(p.poNumber) : ''}${p.procPreparedBy ? '<br>Prepared by ' + escHtml(p.procPreparedBy) : ''}</div></div></td>
+                            <td style="font-size:12px;">${sched(p)}</td>
+                            <td style="font-weight:700;">₦${Number(p.amount || 0).toLocaleString()}</td>
+                            <td>${p.requestDate ? new Date(p.requestDate).toLocaleDateString() : ''}</td>
+                            <td><button class="action-btn" onclick="app.viewConceptNoteDetails('${escHtml(p.conceptNoteRef || '')}')" style="border-color:var(--primary);color:var(--primary);">📄 View Details</button>
+                                <button class="action-btn approve" onclick="app.plSign('${escHtml(p.refNumber)}')">✍️ Sign and send to Finance</button>
+                                <button class="action-btn reject" onclick="app.plReturn('${escHtml(p.refNumber)}')">↩ Send back</button></td>
+                        </tr>`).join('')}</tbody></table></div></div>`;
+                }, 0);
+                return '<div id="plBox"></div>';
+            },
+            async plSign(ref) {
+                const p = (this._plRows || []).find(x => x.refNumber === ref); if (!p) return;
+                const sig = await this._showSignaturePad('Procurement review before Finance',
+                    `I, ${this.currentUser}, have reviewed payment ${ref} of ₦${Number(p.amount || 0).toLocaleString()} for ${p.conceptNoteRef || ''} and confirm the vendors, amounts and procurement documents are in order for Finance to process.`);
+                if (!sig) return;
+                try {
+                    const { error } = await supabaseClient.rpc('payment_proc_lead_sign', { p_ref: ref, p_signature: sig, p_note: null });
+                    if (error) throw error;
+                    await this._logAudit('payments', ref, 'procurement_lead_signed', `${this.currentUser} reviewed and signed payment ${ref} (₦${Number(p.amount || 0).toLocaleString()}) for Procurement. Sent to Finance.`);
+                    alert('Signed. The payment has gone to Finance.');
+                    this.clearCache(); this.showView('approvals');
+                } catch (e) { alert('Not signed: ' + (e.message || e)); }
+            },
+            async plReturn(ref) {
+                const reason = prompt('Why is this payment being sent back? (shown to the requester and Procurement)'); if (reason === null) return;
+                if (reason.trim().length < 5) { alert('Please give a reason.'); return; }
+                try {
+                    const { error } = await supabaseClient.rpc('payment_proc_lead_return', { p_ref: ref, p_reason: reason.trim() });
+                    if (error) throw error;
+                    await this._logAudit('payments', ref, 'procurement_lead_returned', `${this.currentUser} sent back payment ${ref}: ${reason.trim()}`);
+                    alert('Sent back. The requester and Procurement have been told.');
+                    this.clearCache(); this.showView('approvals');
+                } catch (e) { alert('Not sent back: ' + (e.message || e)); }
             },
             _committeeBox() {
                 const role = this.getUserRole();
