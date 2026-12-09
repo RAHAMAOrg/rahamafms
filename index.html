@@ -8274,7 +8274,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                             // Trip history and odometer log for each vehicle request
                             const ids = fr.map(r => r.id);
                             const [{ data: tl }, { data: vs }, { data: ds }, { data: gs }] = await Promise.all([
-                                supabaseClient.from('fleet_trip_logs').select('request_id,stage,reading,photo,logged_by,logged_at').in('request_id', ids).order('logged_at'),
+                                supabaseClient.from('fleet_trip_logs').select('request_id,stage,reading,photo,logged_by,logged_at,fuel_litres,fuel_amount,fuel_station,pump_photo').in('request_id', ids).order('logged_at'),
                                 supabaseClient.from('fleet_vehicles').select('*').in('id', fr.map(r => r.vehicle_id).filter(Boolean).concat([0])),
                                 supabaseClient.from('fleet_drivers').select('*').in('id', fr.map(r => r.driver_id).filter(Boolean).concat([0])),
                                 supabaseClient.from('fleet_gaps').select('*').in('found_on', fr.map(r => r.ref))]);
@@ -8282,7 +8282,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                             try { const mq = await supabaseClient.from('fleet_maintenance').select('*').in('vehicle_id', fr.map(r => r.vehicle_id).filter(Boolean).concat([0])).order('done_on', { ascending: false }); if (!mq.error) maint = mq.data || []; } catch (e) { maint = []; }
                             const DT = d => d ? new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
                             const box = (title, rows) => `<div style="border:1px solid #ddd;border-radius:6px;padding:8px 10px;"><div class="lbl">${title}</div>` + rows.filter(x => x[1] !== '' && x[1] != null).map(x => `<div style="font-size:12px;margin-top:3px;"><span style="color:#666;">${x[0]}:</span> <b>${x[1]}</b></div>`).join('') + '</div>';
-                            const STG = { depart: 'Leaving (odometer photo)', arrive: 'Arrived at destination', leave: 'Leaving destination', return: 'Back (odometer photo)' };
+                            const STG = { depart: 'Leaving (odometer photo)', arrive: 'Arrived at destination', fuel: 'Fuel stop', leave: 'Leaving destination', return: 'Back (odometer photo)' };
                             const KM = n => n == null || n === '' ? '' : Number(n).toLocaleString() + ' km';
                             reqSection += '<h2>VEHICLE TRIP: VEHICLE, DRIVER, TRIP HISTORY AND ODOMETER PHOTOS</h2>' + fr.map(r => {
                                 const v = (vs || []).find(x => x.id === r.vehicle_id), d = (ds || []).find(x => x.id === r.driver_id);
@@ -8296,7 +8296,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                                 if (!['rejected', 'cancelled'].includes(r.status)) push(r.decided_at, 'Approved', r.decided_by);
                                 push(r.assigned_at, 'Vehicle and driver assigned', r.assigned_by, (v ? v.name + (v.plate ? ' (' + v.plate + ')' : '') : '') + (d ? ' · driver ' + d.name : ''));
                                 if (!logs.some(l => l.stage === 'depart')) push(r.out_at, 'Left', r.out_by, KM(r.odometer_out));
-                                logs.forEach(l => push(l.logged_at, STG[l.stage] || l.stage, l.logged_by, KM(l.reading)));
+                                logs.forEach(l => push(l.logged_at, STG[l.stage] || l.stage, l.logged_by, KM(l.reading) + (l.stage === 'fuel' ? ' · ' + Number(l.fuel_litres).toLocaleString() + ' L · ' + N(l.fuel_amount) + ' · ' + (l.fuel_station || '') : '')));
                                 if (!logs.some(l => l.stage === 'return')) push(r.in_at, 'Back', r.in_by, KM(r.odometer_in));
                                 push(r.trip_cost_at, 'Trip cost recorded', r.trip_cost_by, (r.fuel_litres != null ? Number(r.fuel_litres).toLocaleString() + ' L fuel' : '') + (r.fuel_cost != null ? ' · fuel ' + N(r.fuel_cost) : '') + (r.actual_cost != null ? ' · actual cost ' + N(r.actual_cost) : ''));
                                 push(r.excess_decided_at, 'Extra cost decided', r.excess_decided_by, r.excess_note || '');
@@ -8320,7 +8320,9 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                                     + '</tbody></table>'
                                     + (r.trip_notes ? `<p style="font-size:11px;margin:2px 0 6px;"><b>Trip notes:</b> ${escHtml(r.trip_notes)}</p>` : '')
                                     + gaps.map(g => `<p style="font-size:11px;margin:2px 0 6px;color:#92400E;"><b>Unrecorded distance before this trip:</b> ${KM(g.km)} (${KM(g.from_km)} to ${KM(g.to_km)}) · ${escHtml(g.status)}${g.explanation ? ': ' + escHtml(g.explanation) : ''}${g.decided_by ? ' · decided by ' + escHtml(g.decided_by) : ''}</p>`).join('')
-                                    + (logs.length ? `<div class="lbl" style="margin-top:8px;">Odometer photos (${logs.length})</div>` + '<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:6px 0 16px;page-break-inside:avoid;">' + logs.map(l => `<div style="border:1px solid #ddd;border-radius:6px;padding:6px;page-break-inside:avoid;">${l.photo && /^data:image\/|^https:\/\//.test(l.photo) ? `<img src="${l.photo}" style="width:100%;height:220px;object-fit:contain;background:#f3f4f6;border-radius:4px;">` : '<div style="height:60px;color:#999;font-size:11px;">Photo not available</div>'}<div style="font-weight:700;font-size:12px;margin-top:4px;">${escHtml(STG[l.stage] || l.stage)}: ${KM(l.reading)}</div><div style="font-size:10px;color:#777;">${D(l.logged_at)} · ${escHtml(l.logged_by || '')}</div></div>`).join('') + '</div>'
+                                    + (logs.length ? `<div class="lbl" style="margin-top:8px;">Odometer photos (${logs.length})</div>` + '<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:6px 0 16px;page-break-inside:avoid;">' + logs.map(l => `<div style="border:1px solid #ddd;border-radius:6px;padding:6px;page-break-inside:avoid;">${l.photo && /^data:image\/|^https:\/\//.test(l.photo) ? `<img src="${l.photo}" style="width:100%;height:220px;object-fit:contain;background:#f3f4f6;border-radius:4px;">` : '<div style="height:60px;color:#999;font-size:11px;">Photo not available</div>'}<div style="font-weight:700;font-size:12px;margin-top:4px;">${escHtml(STG[l.stage] || l.stage)}: ${KM(l.reading)}</div><div style="font-size:10px;color:#777;">${D(l.logged_at)} · ${escHtml(l.logged_by || '')}</div></div>`
+                                        + (l.stage === 'fuel' ? `<div style="border:1px solid #F59E0B;border-radius:6px;padding:6px;page-break-inside:avoid;">${l.pump_photo && /^data:image\/|^https:\/\//.test(l.pump_photo) ? `<img src="${l.pump_photo}" style="width:100%;height:220px;object-fit:contain;background:#f3f4f6;border-radius:4px;">` : '<div style="height:60px;color:#999;font-size:11px;">Pump photo not available</div>'}<div style="font-weight:700;font-size:12px;margin-top:4px;">Fuel pump: ${Number(l.fuel_litres).toLocaleString()} L · ${N(l.fuel_amount)}</div><div style="font-size:10px;color:#777;">${escHtml(l.fuel_station || '')} · ${D(l.logged_at)} · ${escHtml(l.logged_by || '')}</div></div>` : '')).join('') + '</div>'
+                                        + (logs.some(l => l.stage === 'fuel') ? (() => { const fl = logs.filter(l => l.stage === 'fuel'); return `<p style="font-size:12px;margin:-8px 0 14px;"><b>Fuel bought on this trip:</b> ${fl.length} stop${fl.length > 1 ? 's' : ''} · ${fl.reduce((a, l) => a + Number(l.fuel_litres || 0), 0).toLocaleString()} L · ${N(fl.reduce((a, l) => a + Number(l.fuel_amount || 0), 0))} (evidence: odometer and pump photos above)</p>`; })() : '')
                                         : '<p style="font-size:11px;color:#777;margin:2px 0 12px;">No odometer photos recorded for this request.</p>');
                             }).join('');
                         }
@@ -10058,8 +10060,10 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
                 const freeV = F.vehicles.filter(x => !['retired', 'maintenance'].includes(x.status) || x.id === r.vehicle_id);
                 const freeD = F.drivers.filter(x => x.active || x.id === r.driver_id);
                 let actions = '';
-                const { data: tlogs } = await supabaseClient.from('fleet_trip_logs').select('stage,reading,photo,logged_by,logged_at').eq('request_id', r.id).order('logged_at');
+                const { data: tlogs } = await supabaseClient.from('fleet_trip_logs').select('stage,reading,photo,logged_by,logged_at,fuel_litres,fuel_amount,fuel_station,pump_photo').eq('request_id', r.id).order('logged_at');
                 const logs = tlogs || [];
+                const fuelLogs = logs.filter(l => l.stage === 'fuel');
+                const fuelL = fuelLogs.reduce((a, l) => a + Number(l.fuel_litres || 0), 0), fuelC = fuelLogs.reduce((a, l) => a + Number(l.fuel_amount || 0), 0);
                 const procReview = r.approver === 'procurement' && this._procTwoStep() && !r.proc_reviewed_by;
                 const unsigned = (await this._myUnsigned(r.ref))[r.ref];
                 if (unsigned && unsigned.length) actions += `<div style="background:#FFF8E1;border:1px solid #F59E0B;border-radius:10px;padding:10px 12px;margin:10px 0;font-size:13px;">You did ${unsigned.length > 1 ? 'these steps' : 'this step'} before signatures were required. Add your signature so the dossier is complete:<div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap;">${this._unsignedButtons(r.ref, unsigned)}</div></div>`;
@@ -10094,7 +10098,7 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
                         <button class="btn btn-secondary" style="font-size:12px;" onclick="navigator.clipboard&&navigator.clipboard.writeText('${escHtml(link)}');this.textContent='Copied'">Copy link</button></div>`);
                 }
                 if (isProc && r.status === 'returned') actions += panel('🏁 Record the actual cost', `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-                    ${this._fIn('frFuelL', 'Fuel bought (litres)', '', 'number', 'min="0" step="any"')}${this._fIn('frFuelC', 'Fuel cost (₦)', '', 'number', 'min="0" step="any"')}
+                    ${this._fIn('frFuelL', 'Fuel bought (litres)', fuelL ? +fuelL.toFixed(2) : '', 'number', 'min="0" step="any"')}${this._fIn('frFuelC', 'Fuel cost (₦)', fuelC || '', 'number', 'min="0" step="any"')}
                     ${this._fIn('frActual', `Actual cost to charge (₦) * · requested ${this._money(r.amount)}`, '', 'number', 'min="0" step="any"')}${this._fIn('frTripNotes', 'Notes (condition, incidents…)', '')}</div>
                     <div style="font-size:12px;color:#555;margin-bottom:8px;">Above the amount requested, the excess goes to the Budget Owner for approval before it can be charged.</div>
                     <button class="btn btn-primary" onclick="app.completeVehicleTrip('${r.ref}')">Save the cost</button>`);
@@ -10105,10 +10109,15 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
                 if (isProc && r.status === 'completed') actions += panel('💳 Send the charge to Finance', `<div style="font-size:13px;margin-bottom:8px;">${this._money(r.charge_amount)} on ${escHtml(r.cn_ref || '')}, paid to RAHAMA's account as a normal payment (no retirement).</div>
                     <button class="btn btn-primary" onclick="app.pushVehicleCharge('${r.ref}')">Send to Finance</button>`);
                 if ((mine || role === 'procurement' || role === 'budgetOwner') && ['pending', 'security_review', 'approved', 'assigned'].includes(r.status)) actions += `<div style="margin-top:14px;"><button class="btn btn-secondary" style="font-size:12px;" onclick="app.decideVehicleRequest('${r.ref}','cancel')">Cancel this request</button></div>`;
-                const stageName = { depart: 'Leaving', arrive: 'Arrived at destination', leave: 'Leaving destination', return: 'Back' };
+                const stageName = { depart: 'Leaving', arrive: 'Arrived at destination', fuel: '⛽ Fuel stop', leave: 'Leaving destination', return: 'Back' };
                 const logsHtml = logs.length ? `<h3 style="font-family:'Plus Jakarta Sans',sans-serif;margin:20px 0 8px;">Odometer log</h3><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;">
-                    ${logs.map(l => `<div style="background:#fff;border:1px solid var(--border);border-radius:10px;padding:8px;"><a href="${l.photo}" target="_blank"><img src="${l.photo}" alt="odometer" style="width:100%;height:110px;object-fit:cover;border-radius:6px;"></a>
-                        <div style="font-size:12px;font-weight:700;margin-top:6px;">${stageName[l.stage] || l.stage}: ${Number(l.reading).toLocaleString()} km</div><div style="font-size:11px;color:#777;">${this._dt(l.logged_at)} · ${escHtml(l.logged_by || '')}</div></div>`).join('')}</div>` : '';
+                    ${logs.map(l => `<div style="background:#fff;border:1px solid ${l.stage === 'fuel' ? '#F59E0B' : 'var(--border)'};border-radius:10px;padding:8px;${l.stage === 'fuel' ? 'grid-column:1/-1;' : ''}">
+                        <div style="display:grid;grid-template-columns:${l.stage === 'fuel' && l.pump_photo ? '1fr 1fr' : '1fr'};gap:6px;"><a href="${l.photo}" target="_blank"><img src="${l.photo}" alt="odometer" style="width:100%;height:110px;object-fit:cover;border-radius:6px;"></a>
+                        ${l.stage === 'fuel' && l.pump_photo ? `<a href="${l.pump_photo}" target="_blank"><img src="${l.pump_photo}" alt="pump" style="width:100%;height:110px;object-fit:cover;border-radius:6px;"></a>` : ''}</div>
+                        <div style="font-size:12px;font-weight:700;margin-top:6px;">${stageName[l.stage] || l.stage}: ${Number(l.reading).toLocaleString()} km</div>
+                        ${l.stage === 'fuel' ? `<div style="font-size:12px;">${Number(l.fuel_litres).toLocaleString()} L · ${this._money(l.fuel_amount)} · ${escHtml(l.fuel_station || '')}</div>` : ''}
+                        <div style="font-size:11px;color:#777;">${this._dt(l.logged_at)} · ${escHtml(l.logged_by || '')}</div></div>`).join('')}</div>
+                    ${fuelLogs.length ? `<div style="font-size:13px;margin-top:8px;"><b>Fuel on this trip:</b> ${fuelLogs.length} stop${fuelLogs.length > 1 ? 's' : ''} · ${(+fuelL.toFixed(2)).toLocaleString()} L · ${this._money(fuelC)}</div>` : ''}` : '';
                 const km = r.odometer_in != null && r.odometer_out != null ? Number(r.odometer_in) - Number(r.odometer_out) : null;
                 content.innerHTML = `
                     <div class="header" style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
@@ -10303,20 +10312,30 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
                 const box = document.getElementById('drv');
                 const { data: t, error } = await supabaseClient.rpc('fleet_driver_trip', { p_token: token });
                 if (error || !t) { box.innerHTML = '<h2 style="color:#285B3C;">RAHAMA trip</h2><p>This trip link is not active. Ask Procurement for the right link.</p>'; return; }
-                const names = { depart: 'Leaving base', arrive: 'Arrived at destination', leave: 'Leaving destination', return: 'Back at base' };
+                const names = { depart: 'Leaving base', arrive: 'Arrived at destination', fuel: 'Fuel stop (filling station)', leave: 'Leaving destination', return: 'Back at base' };
                 const done = (t.logs || []).map(l => l.stage);
-                const next = t.status === 'assigned' ? ['depart'] : t.status === 'out' ? ['arrive', 'leave', 'return'] : [];
+                const next = t.status === 'assigned' ? ['depart'] : t.status === 'out' ? ['arrive', 'fuel', 'leave', 'return'] : [];
                 box.innerHTML = `<h2 style="color:#285B3C;margin:0 0 4px;">RAHAMA trip ${escHtml(t.ref)}</h2>
                     <p style="margin:0 0 12px;font-size:14px;">${escHtml(t.vehicle || '')}${t.plate ? ' (' + escHtml(t.plate) + ')' : ''} · Driver: <b>${escHtml(t.driver || '')}</b><br>${escHtml(t.purpose || '')}${t.destination ? ' · 📍 ' + escHtml(t.destination) : ''}<br>
                     For ${escHtml(t.requested_by || '')} · ${new Date(t.depart_at).toLocaleString('en-NG')} to ${new Date(t.return_at).toLocaleString('en-NG')}</p>
-                    ${(t.logs || []).map(l => `<div style="background:#F1F8E9;border-radius:8px;padding:8px 10px;margin-bottom:6px;font-size:14px;">✅ ${names[l.stage]}: <b>${Number(l.reading).toLocaleString()} km</b> · ${new Date(l.at).toLocaleTimeString('en-NG', { hour: '2-digit', minute: '2-digit' })}</div>`).join('')}
+                    ${(t.logs || []).map(l => `<div style="background:#F1F8E9;border-radius:8px;padding:8px 10px;margin-bottom:6px;font-size:14px;">${l.stage === 'fuel' ? '⛽' : '✅'} ${names[l.stage] || l.stage}: <b>${Number(l.reading).toLocaleString()} km</b> · ${new Date(l.at).toLocaleTimeString('en-NG', { hour: '2-digit', minute: '2-digit' })}${l.stage === 'fuel' ? `<br><span style="font-size:13px;">${Number(l.litres).toLocaleString()} L · ₦${Number(l.amount).toLocaleString()} · ${escHtml(l.station || '')}</span>` : ''}</div>`).join('')}
                     ${next.length ? `<div style="background:#fff;border:2px solid #285B3C;border-radius:12px;padding:14px;margin-top:12px;">
                         <label style="font-weight:700;font-size:14px;">Stop</label>
-                        <select id="drvStage" style="width:100%;padding:12px;font-size:16px;border:1px solid #ccc;border-radius:8px;margin:6px 0 12px;">${next.map(s => `<option value="${s}">${names[s]}${done.includes(s) ? ' (again)' : ''}</option>`).join('')}</select>
+                        <select id="drvStage" onchange="document.getElementById('drvFuel').style.display=this.value==='fuel'?'block':'none'" style="width:100%;padding:12px;font-size:16px;border:1px solid #ccc;border-radius:8px;margin:6px 0 12px;">${next.map(s => `<option value="${s}">${names[s]}${done.includes(s) ? ' (again)' : ''}</option>`).join('')}</select>
                         <label style="font-weight:700;font-size:14px;">Odometer reading (km)</label>
                         <input id="drvKm" type="number" inputmode="numeric" min="${Number(t.last_reading || 0)}" style="width:100%;padding:12px;font-size:18px;border:1px solid #ccc;border-radius:8px;margin:6px 0 12px;box-sizing:border-box;">
                         <label style="font-weight:700;font-size:14px;">Photo of the odometer</label>
                         <input id="drvPhoto" type="file" accept="image/*" capture="environment" style="width:100%;margin:6px 0 14px;font-size:15px;">
+                        <div id="drvFuel" style="display:none;background:#FFF8E1;border:1px solid #F59E0B;border-radius:10px;padding:12px;margin:0 0 14px;">
+                            <div style="font-size:13px;margin-bottom:8px;">⛽ Fuel bought. This is the receipt for the trip, so fill everything in.</div>
+                            <label style="font-weight:700;font-size:14px;">Litres</label>
+                            <input id="drvLitres" type="number" inputmode="decimal" min="0" step="any" style="width:100%;padding:12px;font-size:18px;border:1px solid #ccc;border-radius:8px;margin:6px 0 10px;box-sizing:border-box;">
+                            <label style="font-weight:700;font-size:14px;">Amount paid (₦)</label>
+                            <input id="drvAmount" type="number" inputmode="numeric" min="0" step="any" style="width:100%;padding:12px;font-size:18px;border:1px solid #ccc;border-radius:8px;margin:6px 0 10px;box-sizing:border-box;">
+                            <label style="font-weight:700;font-size:14px;">Filling station (name and town)</label>
+                            <input id="drvStation" type="text" placeholder="e.g. NNPC, Zango" style="width:100%;padding:12px;font-size:16px;border:1px solid #ccc;border-radius:8px;margin:6px 0 10px;box-sizing:border-box;">
+                            <label style="font-weight:700;font-size:14px;">Photo of the pump (litres and amount showing)</label>
+                            <input id="drvPump" type="file" accept="image/*" capture="environment" style="width:100%;margin:6px 0 4px;font-size:15px;"></div>
                         <button id="drvBtn" style="width:100%;padding:14px;font-size:17px;background:#285B3C;color:#fff;border:none;border-radius:10px;" onclick="app._driverSubmit('${escHtml(token)}')">Save this stop</button>
                         <div id="drvMsg" style="font-size:14px;margin-top:10px;"></div></div>`
                     : `<p style="font-size:15px;margin-top:14px;">✅ Trip recorded. Thank you.</p>`}`;
@@ -10338,21 +10357,31 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
                 btn.disabled = true; btn.textContent = 'Saving…';
                 try {
                     const photo = await this._shrinkPhoto(f);
-                    const { error } = await supabaseClient.rpc('fleet_driver_log', { p_token: token, p_stage: stage, p_reading: km, p_photo: photo });
+                    let error;
+                    if (stage === 'fuel') {
+                        const litres = parseFloat(document.getElementById('drvLitres').value), amount = parseFloat(document.getElementById('drvAmount').value);
+                        const station = document.getElementById('drvStation').value.trim(), pf = document.getElementById('drvPump').files[0];
+                        if (!(litres > 0)) throw new Error('Enter the litres bought.');
+                        if (!(amount > 0)) throw new Error('Enter the amount paid.');
+                        if (!station) throw new Error('Enter the name of the filling station.');
+                        if (!pf) throw new Error('Take a photo of the pump showing the litres and amount.');
+                        const pump = await this._shrinkPhoto(pf);
+                        ({ error } = await supabaseClient.rpc('fleet_driver_fuel', { p_token: token, p_reading: km, p_photo: photo, p_pump_photo: pump, p_litres: litres, p_amount: amount, p_station: station }));
+                    } else {
+                        ({ error } = await supabaseClient.rpc('fleet_driver_log', { p_token: token, p_stage: stage, p_reading: km, p_photo: photo }));
+                    }
                     if (error) throw error;
                     await this._renderDriverPage(token);
                 } catch (e) { msg.textContent = e.message || String(e); btn.disabled = false; btn.textContent = 'Save this stop'; }
             },
             // The signed-in person's own trips on the Staff Portal (their portal sign-in is reused)
             async _pmsCall(path, opts) {
+                // Same way the Staff Portal itself reads and writes its data (its public key).
+                // Using the person's own sign-in token here returned nothing, because the
+                // Staff Portal's tables only answer to that key.
                 let u = null; try { u = JSON.parse(localStorage.getItem('pms_user') || 'null'); } catch (e) {}
-                if (!u || !u.access_token) throw new Error('Open the FMS from the Staff Portal to link a trip.');
-                const go = tok => fetch(`${PMS_AUTH_URL}/rest/v1/${path}`, { ...(opts || {}), headers: { apikey: PMS_ANON_KEY, Authorization: `Bearer ${tok}`, 'Content-Type': 'application/json', ...((opts && opts.headers) || {}) } });
-                let r = await go(u.access_token);
-                if (r.status === 401 && u.refresh_token && pmsAuthClient) {
-                    const { data } = await pmsAuthClient.auth.refreshSession({ refresh_token: u.refresh_token });
-                    if (data && data.session) { u.access_token = data.session.access_token; u.refresh_token = data.session.refresh_token; localStorage.setItem('pms_user', JSON.stringify(u)); r = await go(u.access_token); }
-                }
+                if (!u || !u.email) throw new Error('Open the FMS from the Staff Portal to link a trip.');
+                const r = await fetch(`${PMS_AUTH_URL}/rest/v1/${path}`, { ...(opts || {}), headers: { apikey: PMS_ANON_KEY, Authorization: `Bearer ${PMS_ANON_KEY}`, 'Content-Type': 'application/json', ...((opts && opts.headers) || {}) } });
                 if (!r.ok) throw new Error('The Staff Portal did not answer (' + r.status + ').');
                 return r.status === 204 ? null : r.json();
             },
