@@ -11049,10 +11049,10 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
                     body = `${this._reqFilterBar('_storeFilter', sc, scur, "app.renderStore(document.getElementById('mainContent'),'requests')")}<div class="table-container"><table><thead><tr><th>Request</th><th>By</th><th>Item</th><th style="text-align:right;">Asked</th><th style="text-align:right;">Released</th><th>For</th><th>Status</th><th></th></tr></thead><tbody>
                         ${sReqs.length ? '' : `<tr><td colspan="8" style="text-align:center;color:#6B7280;padding:24px;">${scur === 'open' ? 'No open requests' : scur === 'done' ? 'Nothing finished yet' : 'Nothing cancelled or declined'}</td></tr>`}
                         ${sReqs.map(r => { const it = item(r.item_id);
-                            return `<tr><td><b>${escHtml(r.ref)}</b><div style="font-size:11px;color:#777;">${new Date(r.created_at).toLocaleDateString('en-NG')}</div></td><td>${escHtml(r.requested_by)}</td>
+                            return `<tr><td><b>${escHtml(r.ref)}</b><div style="font-size:11px;color:#777;">${new Date(r.created_at).toLocaleDateString('en-NG')}</div><button class="action-btn view" style="margin-top:4px;" onclick="app.viewStoreRequest('${escHtml(r.ref)}')">Details</button></td><td>${escHtml(r.requested_by)}</td>
                             <td>${escHtml(it.name || '')}<div style="font-size:11px;color:#777;">${escHtml(it.project_code || '')}</div></td>
                             <td style="text-align:right;">${this._qty(r.quantity)} ${escHtml(it.unit || '')}</td><td style="text-align:right;">${r.released_qty != null ? this._qty(r.released_qty) : '—'}</td>
-                            <td style="font-size:12px;">${escHtml(r.purpose)}${r.cn_ref ? `<div style="color:#777;">${escHtml(r.cn_ref)}</div>` : ''}${r.decision_note ? `<div style="color:#555;">${escHtml(r.decided_by || '')}: "${escHtml(r.decision_note)}"</div>` : ''}</td>
+                            <td style="font-size:12px;">${escHtml(r.purpose)}${r.cn_ref ? `<div style="color:#777;">${escHtml(r.cn_ref)}</div>` : ''}${this._srNeededHtml(r)}${r.decision_note ? `<div style="color:#555;">${escHtml(r.decided_by || '')}: "${escHtml(r.decision_note)}"</div>` : ''}</td>
                             <td>${this._srChip(r.status, r)}${['cancelled', 'rejected', 'closed'].includes(r.status) ? (r.decision_note && r.status !== 'closed' ? `<div style="font-size:11px;color:#6B7280;max-width:220px;white-space:normal;margin-top:3px;">${escHtml(r.decision_note)}</div>` : '') : this._waitAge(r)}</td>
                             <td style="white-space:nowrap;">${r.status === 'pending' && role === r.approver && r.requested_by !== this.currentUser ? `<button class="action-btn approve" onclick="app.decideStoreRequest('${escHtml(r.ref)}','approve')">✓ Approve</button><button class="action-btn reject" onclick="app.decideStoreRequest('${escHtml(r.ref)}','reject')">Not approved</button>` : ''}
                                 ${r.proc_reviewed_by && r.status === 'approved' ? `<div style="font-size:11px;color:#1B4D8E;white-space:normal;max-width:240px;">Reviewed by ${escHtml(r.proc_reviewed_by)}: ${this._qty(r.proc_review_qty)} ${escHtml(it.unit || '')}${r.proc_review_note ? ' · "' + escHtml(r.proc_review_note) + '"' : ''}</div>` : ''}
@@ -11092,6 +11092,40 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
                     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px;">${tabs.map(([k, l]) => `<button class="btn ${k === tab ? 'btn-primary' : 'btn-secondary'}" style="font-size:12px;padding:6px 14px;" onclick="app.renderStore(document.getElementById('mainContent'),'${k}')">${l}</button>`).join('')}</div>
                     ${body}`;
             },
+            // A GRR line that lists several goods in one box ("Carrot 6pck, Cucumber 30pcs, …"): read out each name, quantity and unit
+            _storeSplit(t) {
+                const s = String(t || '').replace(/\s+/g, ' ').trim(), out = [];
+                const re = /([A-Za-z][A-Za-z '\-\/]*?)\s*(\d+(?:\.\d+)?)\s*([A-Za-z]+)?/g; let m;
+                while ((m = re.exec(s))) { const name = m[1].replace(/^(and|&)\s+/i, '').trim(); if (!name) continue;
+                    out.push({ name: name.charAt(0).toUpperCase() + name.slice(1), quantity: Number(m[2]), unit: (m[3] || '').toLowerCase() }); }
+                return out;
+            },
+            _storeLooksMulti(t) { return this._storeSplit(t).length >= 2 || (String(t || '').match(/,/g) || []).length >= 2; },
+            _storeMultiNote(t, splitCall) {
+                if (!this._storeLooksMulti(t)) return '';
+                const n = this._storeSplit(t).length;
+                return `<div class="stMulti" style="margin-top:4px;background:#FFF8E1;border:1px solid #F59E0B;border-radius:6px;padding:5px 7px;font-size:11px;color:#7C4A03;white-space:normal;">⚠ This looks like ${n >= 2 ? n + ' ' : 'several '}different items packed as one line. Each item should be its own line in the store.
+                    ${n >= 2 ? `<button type="button" onclick="${splitCall}" style="margin-left:4px;border:1px solid #B45309;background:#fff;color:#B45309;border-radius:5px;padding:2px 8px;font-size:11px;font-weight:700;cursor:pointer;">Split into ${n} items</button>` : ''}</div>`;
+            },
+            // GRR intake: replace one packed line with one row per item
+            _siSplit(btn) {
+                const tr = btn.closest('tr.siRow'); const parts = this._storeSplit(tr.querySelector('.siName').value);
+                if (parts.length < 2) return;
+                const vendor = tr.children[2].innerHTML, c = 'width:100%;padding:6px;border:1px solid #ccc;border-radius:6px;box-sizing:border-box;font-size:12px;';
+                const html = parts.map(x => `<tr class="siRow"><td><input type="checkbox" class="siOn" checked></td>
+                    <td><input class="siName" style="${c};min-width:180px;" value="${escHtml(x.name)}"></td><td style="font-size:11px;">${vendor}</td>
+                    <td><input class="siUnit" style="${c};width:70px;" value="${escHtml(x.unit)}"></td><td style="text-align:right;" class="siOrd" data-v="${x.quantity}" data-cost="0" data-split="1">${this._qty(x.quantity)}</td>
+                    <td><input class="siQty" type="number" min="0" step="any" style="${c};width:90px;" value="${x.quantity}"></td></tr>`).join('');
+                tr.insertAdjacentHTML('afterend', html); tr.remove();
+                const n = document.getElementById('siSplitNote'); if (n) n.style.display = '';
+            },
+            // Manual receive form: same split
+            _stSplit(btn) {
+                const tr = btn.closest('tr.stRow'); const parts = this._storeSplit(tr.querySelector('.stName').value);
+                if (parts.length < 2) return;
+                const anchor = tr.nextSibling, body = tr.parentNode; tr.remove();
+                parts.forEach(x => { this._storeRow({ name: x.name, unit: x.unit, quantity: x.quantity }); const last = body.lastElementChild; body.insertBefore(last, anchor); });
+            },
             _storeLooksLikeService(t) {
                 return /refresh|lunch|breakfast|dinner|\bmeals?\b|catering|snack|\btea\b|transport|\bhire\b|\brent|rental|fuel|diesel|petrol|honorari|allowance|stipend|per ?diem|facilitat|airtime|recharge|\bdata\b|internet|radio|jingle|airing|broadcast|\bdj\b|venue|\bhall|accommodation|hotel|lodging|consult|workshop|service|flight|ticket|visa|courier|repair|maintenance|labou?r|workmanship|installation|advert|announcement/i.test(t || '');
             },
@@ -11109,10 +11143,10 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
                     Tick the lines that go into the store and enter how many were <b>actually delivered</b>. Services are unticked. Goods go in under ${escHtml(cn.projectCode || '')}.</p>
                     <div class="table-container"><table style="font-size:12px;"><thead><tr><th>Store?</th><th>Item</th><th>Vendor</th><th>Unit</th><th style="text-align:right;">Ordered</th><th>Delivered</th></tr></thead><tbody>
                     ${lines.map((x, i) => `<tr class="siRow"><td><input type="checkbox" class="siOn" ${this._storeLooksLikeService(x.items || x.description) ? '' : 'checked'}></td>
-                        <td><input class="siName" style="${c};min-width:180px;" value="${escHtml(x.items || x.description || '')}"></td><td style="font-size:11px;">${escHtml(x.name || '')}</td>
+                        <td><input class="siName" style="${c};min-width:180px;" value="${escHtml(x.items || x.description || '')}">${this._storeMultiNote(x.items || x.description, 'app._siSplit(this)')}</td><td style="font-size:11px;">${escHtml(x.name || '')}</td>
                         <td><input class="siUnit" style="${c};width:70px;"></td><td style="text-align:right;" class="siOrd" data-v="${Number(x.qty || 1)}" data-cost="${Number(x.amount || 0)}">${this._qty(x.qty || 1)}</td>
                         <td><input class="siQty" type="number" min="0" step="any" style="${c};width:90px;" value="${Number(x.qty || 1)}"></td></tr>`).join('') || '<tr><td colspan="6">No lines on this PO.</td></tr>'}
-                    </tbody></table></div>${this._fIn('siNote', 'Note (e.g. short delivery, damaged items)', '')}
+                    </tbody></table></div><p id="siSplitNote" style="display:none;font-size:12px;color:#7C4A03;margin:6px 0;">Split lines: check each name, unit and delivered quantity before saving. The cost on the GRR was for the whole line, so the split items have no unit cost.</p>${this._fIn('siNote', 'Note (e.g. short delivery, damaged items)', '')}
                     <button type="button" class="btn btn-secondary" style="font-size:12px;" onclick="app._submitStoreIntake('${escHtml(cn.refNumber)}', true)">Nothing on this GRR is for the store</button>`;
                 this._fleetModal('siOverlay', '📥 Take GRR goods into the store', inner, `app._submitStoreIntake('${escHtml(cn.refNumber)}', false)`, 'Take into store');
                 document.querySelector('#siOverlay > div').style.maxWidth = '860px';
@@ -11124,6 +11158,8 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
                     ordered: Number(tr.querySelector('.siOrd').dataset.v), unit_cost: Number(tr.querySelector('.siOrd').dataset.cost) || null }));
                 if (!nothing && !rows.length) { alert('Tick at least one line, or choose "Nothing on this GRR is for the store".'); return; }
                 if (rows.some(r => r.quantity === null || isNaN(r.quantity) || r.quantity < 0 || !r.name)) { alert('Every ticked line needs a name and the quantity delivered.'); return; }
+                const packed = rows.filter(r => this._storeLooksMulti(r.name));
+                if (packed.length && !confirm(`${packed.length} line${packed.length > 1 ? 's look' : ' looks'} like several items packed as one:\n\n${packed.map(r => '• ' + r.name.slice(0, 90)).join('\n')}\n\nPress Cancel to go back and split ${packed.length > 1 ? 'them' : 'it'}, or OK to record ${packed.length > 1 ? 'each' : 'it'} as ONE item.`)) return;
                 const short = rows.filter(r => r.quantity < r.ordered);
                 if (!confirm(nothing ? 'Record that nothing on this GRR goes into the store?' : `Take ${rows.length} line${rows.length > 1 ? 's' : ''} into the store?${short.length ? `\n\n${short.length} line(s) delivered short of what was ordered.` : ''}`)) return;
                 try {
@@ -11154,7 +11190,7 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
                 const c = 'width:100%;padding:6px;border:1px solid #ccc;border-radius:6px;box-sizing:border-box;font-size:12px;';
                 const v = k => escHtml(it && it[k] != null ? String(it[k]) : '');
                 const tr = document.createElement('tr'); tr.className = 'stRow';
-                tr.innerHTML = `<td><input class="stName" style="${c};min-width:180px;" value="${v('name')}" list="stItemList"></td><td><input class="stUnit" style="${c};width:70px;" value="${v('unit')}"></td>
+                tr.innerHTML = `<td><input class="stName" style="${c};min-width:180px;" value="${v('name')}" list="stItemList">${this._storeMultiNote(it && it.name, 'app._stSplit(this)')}</td><td><input class="stUnit" style="${c};width:70px;" value="${v('unit')}"></td>
                     <td><input class="stCat" style="${c};width:100px;" value="${v('category')}"></td><td><input class="stQty" type="number" min="0" step="any" style="${c};width:80px;" value="${v('quantity')}"></td>
                     <td><input class="stCost" type="number" min="0" step="any" style="${c};width:100px;" value="${v('unit_cost')}"></td>
                     <td><button type="button" style="border:none;background:none;color:#B91C1C;cursor:pointer;" onclick="this.closest('tr').remove()">✕</button></td>`;
@@ -11181,6 +11217,8 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
                     .filter(x => x.name);
                 if (!project) { alert('Choose the project.'); return; }
                 if (!items.length || items.some(x => !(x.quantity > 0))) { alert('Every item needs a name and a quantity.'); return; }
+                const packed = items.filter(x => this._storeLooksMulti(x.name));
+                if (packed.length && !confirm(`${packed.length} line${packed.length > 1 ? 's look' : ' looks'} like several items packed as one:\n\n${packed.map(x => '• ' + x.name.slice(0, 90)).join('\n')}\n\nPress Cancel to go back and split ${packed.length > 1 ? 'them' : 'it'}, or OK to record ${packed.length > 1 ? 'each' : 'it'} as ONE item.`)) return;
                 const ex = ((this._store && this._store.stock) || []);
                 items.forEach(x => { const m = ex.find(s => s.project_code === project && s.name.trim().toLowerCase() === x.name.toLowerCase()); if (m) x.item_id = m.item_id; });
                 try {
@@ -11190,6 +11228,33 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
                     document.getElementById('stOverlay')?.remove();
                     await this.renderStore(document.getElementById('mainContent'), 'stock');
                 } catch (e) { alert('Could not add to the store: ' + (e.message || e)); }
+            },
+            _srNeededHtml(r) {
+                if (!r.needed_by) return '';
+                const d = new Date(r.needed_by + 'T00:00:00'), late = ['pending', 'approved'].includes(r.status) && d < new Date(new Date().toDateString());
+                return `<div style="color:${late ? '#B91C1C' : '#1B4D8E'};font-weight:600;">📅 Needed by ${d.toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric' })}${late ? ' (overdue)' : ''}</div>`;
+            },
+            viewStoreRequest(ref) {
+                const S = this._store || {}, r = (S.reqs || []).find(x => x.ref === ref); if (!r) return;
+                const it = (S.stock || []).find(x => x.item_id === r.item_id) || {}, cn = this.data.conceptNotes.find(c => c.refNumber === r.cn_ref);
+                const row = (k, v) => v ? `<tr><td style="color:#6B7280;padding:6px 8px;width:38%;vertical-align:top;">${k}</td><td style="padding:6px 8px;font-weight:600;white-space:normal;">${v}</td></tr>` : '';
+                const d = x => x ? new Date(x).toLocaleString('en-NG', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+                const inner = `<table style="width:100%;font-size:13px;border-collapse:collapse;">
+                    ${row('Item', `${escHtml(it.name || '')}${it.project_code ? ` <span style="color:#6B7280;font-weight:400;">(${escHtml(it.project_code)})</span>` : ''}`)}
+                    ${row('Asked for', `${this._qty(r.quantity)} ${escHtml(it.unit || '')}`)}
+                    ${row('In the store now', it.item_id ? `${this._qty(it.balance)} ${escHtml(it.unit || '')} (${this._qty(it.available)} free to request)` : '')}
+                    ${row('What it is for', escHtml(r.purpose))}
+                    ${row('When it is needed', r.needed_by ? this._srNeededHtml(r).replace('📅 Needed by ', '') : '<span style="color:#6B7280;font-weight:400;">Not given (asked before this was added)</span>')}
+                    ${row('Activity', r.cn_ref ? `${escHtml(r.cn_ref)}${cn ? ` · ${escHtml(cn.activityTitle || '')}<div style="font-weight:400;color:#6B7280;">Activity lead: ${escHtml(cn.staffName || '')}${cn.activityDate ? ' · Activity date: ' + escHtml(cn.activityDate) : ''}</div>` : ''}` : '')}
+                    ${row('Requested by', `${escHtml(r.requested_by)} · ${d(r.created_at)}`)}
+                    ${row('Status', this._srChip(r.status, r))}
+                    ${row('Approved by', r.approved_by ? escHtml(r.approved_by) : '')}
+                    ${row('Reviewed by Procurement', r.proc_reviewed_by ? `${escHtml(r.proc_reviewed_by)}: ${this._qty(r.proc_review_qty)} ${escHtml(it.unit || '')}${r.proc_review_note ? ' · "' + escHtml(r.proc_review_note) + '"' : ''}` : '')}
+                    ${row('Released', r.released_qty != null ? `${this._qty(r.released_qty)} ${escHtml(it.unit || '')}${r.decided_by ? ' by ' + escHtml(r.decided_by) : ''}${r.decided_at ? ' · ' + d(r.decided_at) : ''}` : '')}
+                    ${row('Received by requester', r.received_at ? d(r.received_at) : '')}
+                    ${row('Note', r.decision_note ? escHtml(r.decision_note) : '')}
+                    </table>`;
+                this._fleetModal('srvOverlay', `📦 Store request ${escHtml(r.ref)}`, inner, `document.getElementById('srvOverlay')?.remove()`, 'Close');
             },
             async openStoreRequestForm(itemId) {
                 const it = ((this._store && this._store.stock) || []).find(x => x.item_id === itemId); if (!it) return;
@@ -11201,6 +11266,7 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
                 const inner = `<p style="font-size:13px;margin:0 0 12px;"><b>${escHtml(it.name)}</b> · ${escHtml(it.project_code)} · ${this._qty(it.available)} ${escHtml(it.unit || '')} can be requested (${this._qty(it.balance)} in the store, ${this._qty(it.pending_requests)} already asked for)</p>
                     <p style="font-size:12px;color:#555;margin:0 0 10px;">The Budget Owner approves, Procurement releases, and you confirm when you have the items. The store is updated when you confirm.</p>
                     ${this._fIn('srQty', 'How many? *', '', 'number', `min="0" max="${Number(it.available)}" step="any"`)}${this._fIn('srPurpose', 'What are they for? *', '')}
+                    ${this._fIn('srNeeded', 'When do you need them? *', '', 'date', `min="${new Date().toISOString().slice(0, 10)}"`)}
                     <div style="margin-bottom:10px;"><label style="font-size:13px;font-weight:600;">Activity (concept note under ${escHtml(it.project_code)}) *</label><select id="srCn" style="width:100%;padding:9px;border:1px solid #ccc;border-radius:8px;font-size:13px;"><option value="">Choose…</option>${cnOptions}</select>
                         <div style="font-size:11px;color:#6B7280;margin-top:4px;">Only approved ${escHtml(it.project_code)} activities. For a colleague's activity, ask the activity lead for the concept note reference; they are told about your request.</div>
                         <div id="srOtherBox" style="display:none;margin-top:8px;"><div style="display:flex;gap:6px;"><input id="srOtherRef" placeholder="Concept note reference, e.g. CN1781234567" style="flex:1;padding:9px;border:1px solid #ccc;border-radius:8px;font-size:13px;" onkeydown="if(event.key==='Enter'){event.preventDefault();app._srCheckRef('${escHtml(it.project_code)}');}">
@@ -11221,13 +11287,15 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
             },
             _srCnRef() { const v = this._fVal('srCn'); return v === '__other' ? this._srOtherRef : v; },
             async _submitStoreRequest(itemId) {
-                const q = parseFloat(this._fVal('srQty')), purpose = this._fVal('srPurpose');
+                const q = parseFloat(this._fVal('srQty')), purpose = this._fVal('srPurpose'), needed = this._fVal('srNeeded');
                 if (!(q > 0) || !purpose) { alert('Enter the quantity and what they are for.'); return; }
+                if (!needed) { alert('Enter the date you need the items.'); return; }
+                if (needed < new Date().toISOString().slice(0, 10)) { alert('The date you need them cannot be in the past.'); return; }
                 if (this._fVal('srCn') === '__other' && !this._srOtherRef) { alert('Type the colleague\'s concept note reference and press Check.'); return; }
                 if (!this._srCnRef()) { alert('Choose the activity (concept note) the items are for. Items can only be used for approved activities under the same project.'); return; }
                 if (!await this._signStep('pending:sr', 'sr_request', 'Requester Signature', `request ${q} item(s) from the store for ${purpose} (${this._srCnRef()}).`)) return;
                 try {
-                    const { data, error } = await supabaseClient.rpc('request_store_items', { p_item: itemId, p_qty: q, p_purpose: purpose, p_cn_ref: this._srCnRef() });
+                    const { data, error } = await supabaseClient.rpc('request_store_items', { p_item: itemId, p_qty: q, p_purpose: purpose, p_cn_ref: this._srCnRef(), p_needed_by: needed });
                     if (error) throw error;
                     await this._logAudit('store_requests', data, 'store_requested', `${q} of item ${itemId}`);
                     document.getElementById('srOverlay')?.remove();
