@@ -887,9 +887,8 @@
                 // approver before authorizer. Authorizer's action releases funds/finalizes.
                 financeStages: {
                     'Aminu Nuraddeen': 'reviewer',
-                    'Sani Hamisu': 'approver',
-                    'Salahuddeen Sambo': 'authorizer',
-                    'Abdulrahman Yusuf': 'authorizer'
+                    'Sani Hamisu': 'authorizer',
+                    'Salahuddeen Sambo': 'authorizer'
                 }
             },
             
@@ -1433,14 +1432,14 @@
             
             getUserRole() { return this.data.roles[this.currentUser] || 'staff'; },
             getFinanceStage(name) { return this.data.financeStages[name || this.currentUser] || null; },
-            _financeStageLabel(s) { return { reviewer: 'Review', approver: 'Approve', authorizer: 'Authorize & Pay' }[s] || s; },
-            _financeStatusAfterStage(s) { return { reviewer: 'reviewed', approver: 'finance_approved', authorizer: 'paid' }[s]; },
-            _financeStageForCurrentStatus(status) { return { pending: 'reviewer', reviewed: 'approver', finance_approved: 'authorizer' }[status] || null; },
+            _financeStageLabel(s) { return { reviewer: 'Review', approver: 'Approve', authorizer: 'Approve & Pay' }[s] || s; },
+            _financeStatusAfterStage(s) { return { reviewer: 'finance_approved', approver: 'finance_approved', authorizer: 'paid' }[s]; },
+            _financeStageForCurrentStatus(status) { return { pending: 'reviewer', reviewed: 'authorizer', finance_approved: 'authorizer' }[status] || null; },
             _financeOfficersForStage(stage) { return Object.entries(this.data.financeStages).filter(([, s]) => s === stage).map(([n]) => n); },
             _financeOfficerForStage(stage) { return this._financeOfficersForStage(stage).join(' or ') || null; },
             _canActOnFinanceStage(stage) { return this.getFinanceStage(this.currentUser) === stage; },
             _financeStatusLabel(status) {
-                return { procurement_review: 'With Procurement Lead', pending: 'Awaiting Review', reviewed: 'Awaiting Approval', finance_approved: 'Awaiting Authorization', paid: 'Paid', approved: 'Approved', rejected: 'Rejected' }[status] || status;
+                return { procurement_review: 'With Procurement Lead', pending: 'Awaiting Review', reviewed: 'Awaiting final approval', finance_approved: 'Awaiting final approval', paid: 'Paid', approved: 'Approved', rejected: 'Rejected' }[status] || status;
             },
             _renderFinancePaymentActions(p) {
                 const stage = this._financeStageForCurrentStatus(p.status);
@@ -1561,9 +1560,9 @@
                         await this.createNotification(payment.staffName, `Your payment of ₦${payment.amount.toLocaleString()} (${refNumber}) has been processed!`, 'success', refNumber);
                         alert(`Payment of ₦${payment.amount.toLocaleString()} authorized and processed successfully!`);
                     } else {
-                        const nextOfficers = this._financeOfficersForStage(stage === 'reviewer' ? 'approver' : 'authorizer');
+                        const nextOfficers = this._financeOfficersForStage('authorizer');
                         for (const off of nextOfficers) {
-                            await this.createNotification(off, `Payment ${refNumber} (₦${payment.amount.toLocaleString()}) has been ${stage === 'reviewer' ? 'reviewed' : 'approved'} and is awaiting your ${stage === 'reviewer' ? 'approval' : 'authorization'}.`, 'info', refNumber);
+                            await this.createNotification(off, `Payment ${refNumber} (₦${payment.amount.toLocaleString()}) has been ${stage === 'reviewer' ? 'reviewed' : 'approved'} and is awaiting your final approval.`, 'info', refNumber);
                         }
                         alert(`Payment ${this._financeStageLabel(stage).toLowerCase()}d. ${nextOfficers.length ? nextOfficers.join(' and ') + ' have been notified.' : ''}`);
                     }
@@ -1593,7 +1592,7 @@
                 // recorded via the existing financeApprovedBy/financeApproved columns.
                 // Authorizer: final — writes 'approved' via the existing
                 // approvedBy/approvedDate/approversignaturedata/approversignedat columns.
-                const newStatus = stage === 'reviewer' ? 'reviewed'
+                const newStatus = stage === 'reviewer' ? 'finance_approved'
                                  : stage === 'approver' ? 'finance_approved'
                                  : 'approved';
                 try {
@@ -1620,9 +1619,9 @@
                         await this.createNotification(retirement.staffName, `Your retirement ${refNumber} has been approved by Finance.`, 'success', retirement.paymentRef || refNumber);
                         alert('Retirement authorized and approved successfully!');
                     } else {
-                        const nextOfficers = this._financeOfficersForStage(stage === 'reviewer' ? 'approver' : 'authorizer');
+                        const nextOfficers = this._financeOfficersForStage('authorizer');
                         for (const off of nextOfficers) {
-                            await this.createNotification(off, `Retirement ${refNumber} has been ${stage === 'reviewer' ? 'reviewed' : 'approved'} and is awaiting your ${stage === 'reviewer' ? 'approval' : 'authorization'}.`, 'info', retirement.paymentRef || refNumber);
+                            await this.createNotification(off, `Retirement ${refNumber} has been ${stage === 'reviewer' ? 'reviewed' : 'approved'} and is awaiting your final approval.`, 'info', retirement.paymentRef || refNumber);
                         }
                         alert(`Retirement ${this._financeStageLabel(stage).toLowerCase()}d. ${nextOfficers.length ? nextOfficers.join(' and ') + ' have been notified.' : ''}`);
                     }
@@ -2062,7 +2061,7 @@
             },
             _dashStatusPill(st) {
                 // green = done, amber = waiting, red = returned or refused, grey = with someone else / ended
-                const m = { paid: ['Paid', '#DCEFE3', '#1B5E3A'], finance_approved: ['Approved by Finance', '#E8EEF0', '#37474F'], reviewed: ['Reviewed', '#E8EEF0', '#37474F'], pending: ['Pending', '#FFF1D6', '#7A4A00'], procurement_review: ['With Procurement Lead', '#FFF1D6', '#7A4A00'],
+                const m = { paid: ['Paid', '#DCEFE3', '#1B5E3A'], finance_approved: ['Reviewed by Finance', '#E8EEF0', '#37474F'], reviewed: ['Reviewed', '#E8EEF0', '#37474F'], pending: ['Pending', '#FFF1D6', '#7A4A00'], procurement_review: ['With Procurement Lead', '#FFF1D6', '#7A4A00'],
                     rejected: ['Rejected', '#FDE2DC', '#9A2A12'], approved: ['Approved', '#DCEFE3', '#1B5E3A'], closed: ['Closed', '#DCEFE3', '#1B5E3A'],
                     returned: ['Returned', '#FDE2DC', '#9A2A12'], security_review: ['Security review', '#FFF1D6', '#7A4A00'], cancelled: ['Cancelled', '#F3F4F6', '#4B5563'], withdrawn: ['Withdrawn', '#F3F4F6', '#4B5563'],
                     variance_review: ['Cost review', '#FFF1D6', '#7A4A00'], variance_rejected: ['Cost rejected', '#FDE2DC', '#9A2A12'] }[st] || [st || '—', '#F3F4F6', '#4B5563'];
@@ -2418,7 +2417,7 @@
                 if (['budgetOwner', 'ed', 'procurement'].includes(role)) rows.push([role === 'procurement' ? 'Concept notes in the Procurement queue' : 'Concept notes to approve', cnMine.length, "app._nextMode=null;app.showView('approvals')"]);
                 if (['budgetOwner', 'ed'].includes(role)) rows.push(['PO costs above the approved amount', cns.filter(c => c.status === 'variance_review' && this._varianceIsMine(c)).length, "app._nextMode=null;app.showView('approvals')"]);
                 if (['finance', 'finance_manager', 'GrantsCompliance'].includes(role))
-                    rows.push(['Payments with Finance (review, approve, authorise)', (this.data.payments || []).filter(p => ['pending', 'reviewed', 'finance_approved'].includes(p.status)).length, "app._nextMode=null;app.showView('approvals')"]);
+                    rows.push(['Payments with Finance (review, final approval)', (this.data.payments || []).filter(p => ['pending', 'reviewed', 'finance_approved'].includes(p.status)).length, "app._nextMode=null;app.showView('approvals')"]);
                 if (['finance', 'finance_manager', 'GrantsCompliance'].includes(role)) rows.push(['Retirements to review', (this.data.retirements || []).filter(r => r.status === 'pending').length, "app._nextMode=null;app.showView('approvals')"]);
                 rows.push(...this._dashMyRows());
                 setTimeout(() => this._dashQueueAsync(rows), 0);
@@ -2430,7 +2429,7 @@
                 const t2 = document.getElementById('dashQueueTotal2'); if (t2) t2.textContent = total;
                 const ac = document.getElementById('acPending'); if (ac) ac.textContent = total ? `${total} waiting for you` : 'Nothing waiting for you';
                 const SUB = { 'Concept notes to approve': 'Waiting for your approval', 'PO costs above the approved amount': 'Needs your decision', 'Retirements to review': 'Submitted, not yet reviewed',
-                    'Payments with Finance (review, approve, authorise)': 'Review, approve or authorise', 'Vehicle requests and trips': 'Requests and trip records', 'Store requests': 'Items requested from the store',
+                    'Payments with Finance (review, final approval)': 'Review, approve or authorise', 'Vehicle requests and trips': 'Requests and trip records', 'Store requests': 'Items requested from the store',
                     'Concept notes returned to you': 'Correct and resubmit', 'Retirements overdue': 'More than 5 days since payment', 'Advances to retire': 'Submit your receipts', 'Procurement plans to sign': 'Waiting for your signature', 'Procurement plans sent back to you': 'Correct and resend', 'Retirements sent back to you': 'Correct and resubmit', 'Notifications': 'Tap to see them' };
                 const ICN = l => /notif/i.test(l) ? 'inbox' : /retire/i.test(l) ? 'retirement' : /payment/i.test(l) ? 'payment' : /vehicle/i.test(l) ? 'fleet' : /store/i.test(l) ? 'store' : /plan/i.test(l) ? 'procPlans' : /PO/.test(l) ? 'exceptions' : 'conceptNote';
                 const live = rows.filter(r => Number(r[1]) > 0);
@@ -8036,8 +8035,8 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
         if (cn.poNumber && !cn.grrNumber)     return '4. PO raised — awaiting delivery';
         if (cn.grrNumber && !pay)             return '5. Goods received — payment not raised';
         if (pay && pay.status === 'pending')  return '6. Payment awaiting review';
-        if (pay && pay.status === 'reviewed') return '7. Payment awaiting approval';
-        if (pay && pay.status === 'finance_approved') return '8. Payment awaiting authorisation';
+        if (pay && pay.status === 'reviewed') return '7. Payment awaiting final approval';
+        if (pay && pay.status === 'finance_approved') return '8. Payment awaiting final approval';
         if (pay && pay.status === 'paid' && !ret) return '9. Paid — retirement outstanding';
         if (ret && ret.status === 'pending')  return '10. Retirement submitted';
         if (ret && ret.status === 'approved') return '11. Complete — retirement approved';
@@ -9784,7 +9783,7 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
                     </tbody></table></div>
                     ${canStart && started.length < its.length ? `<div style="background:#E8F5E9;border:1px solid #A5D6A7;border-radius:12px;padding:14px 16px;margin-top:14px;">
                         <div style="font-weight:700;margin-bottom:6px;">🛒 Start purchasing</div>
-                        <div style="font-size:12px;color:#33691E;margin-bottom:10px;">Tick the items to buy together (one PO). They become a concept note in your Procurement queue, already approved through this plan, and that amount is then held against ${escHtml(p.project_code)}.</div>
+                        <div style="font-size:12px;color:#33691E;margin-bottom:10px;">Tick the items to start. Each item becomes its own concept note (its own PO) in your Procurement queue, already approved through this plan, and its amount is then held against ${escHtml(p.project_code)}. Leave the date blank to use each item's activity date.</div>
                         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
                             <input id="ppStartTitle" placeholder="Activity title (optional)" style="flex:1;min-width:220px;padding:8px;border:1px solid #ccc;border-radius:8px;font-size:13px;">
                             <label style="font-size:12px;">Implementation date <input id="ppStartDate" type="date" style="padding:7px;border:1px solid #ccc;border-radius:8px;font-size:13px;"></label>
@@ -9831,16 +9830,30 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
                 const ids = [...document.querySelectorAll('.ppPick:checked')].map(c => Number(c.value));
                 if (!ids.length) { alert('Tick the items to purchase.'); return; }
                 const t = [...document.querySelectorAll('.ppPick:checked')].reduce((s, c) => s + Number(c.dataset.total || 0), 0);
-                if (!confirm(`Start purchasing ${ids.length} item${ids.length > 1 ? 's' : ''} (${this._money(t)})?\n\nA concept note will be created in your Procurement queue and this amount held against the project.`)) return;
+                const n = ids.length;
+                if (!confirm(`Start purchasing ${n} item${n > 1 ? 's' : ''} (${this._money(t)})?\n\n${n > 1 ? n + ' separate concept notes will be created, one per item,' : 'A concept note will be created'} in your Procurement queue and the amount held against the project.`)) return;
+                const title = (document.getElementById('ppStartTitle')?.value || '').trim();
+                const impl = document.getElementById('ppStartDate')?.value || null;
+                const items = (this._ppCurrent && this._ppCurrent.plan.ref === ref ? this._ppCurrent.items : []) || [];
+                const made = [];
                 try {
-                    const { data: cnRef, error } = await supabaseClient.rpc('start_plan_items', { p_ref: ref, p_item_ids: ids, p_title: (document.getElementById('ppStartTitle')?.value || '').trim(), p_impl_date: document.getElementById('ppStartDate')?.value || null });
-                    if (error) throw error;
-                    const { data: cn } = await supabaseClient.from('concept_notes').select('*').eq('refNumber', cnRef).single();
-                    if (cn) { this.data.conceptNotes.unshift(cn); this.clearCache && this.clearCache(); }
-                    await this._logAudit('concept_notes', cnRef, 'pp_items_started', `From procurement plan ${ref}: ${ids.length} items, ${this._money(t)}`);
-                    alert(`${cnRef} is now in your Procurement queue. Raise the PO from it as usual.`);
-                    await this.viewConceptNoteDetails(cnRef);
-                } catch (e) { alert('Could not start the purchase: ' + (e.message || e)); }
+                    for (const id of ids) {
+                        const it = items.find(i => Number(i.id) === id);
+                        const ttl = title ? (n > 1 && it ? (title + ': ' + it.description).slice(0, 200) : title) : '';
+                        const { data: cnRef, error } = await supabaseClient.rpc('start_plan_items', { p_ref: ref, p_item_ids: [id], p_title: ttl, p_impl_date: impl });
+                        if (error) throw error;
+                        const { data: cn } = await supabaseClient.from('concept_notes').select('*').eq('refNumber', cnRef).single();
+                        if (cn) this.data.conceptNotes.unshift(cn);
+                        await this._logAudit('concept_notes', cnRef, 'pp_items_started', `From procurement plan ${ref}: item ${it ? it.line_no + ' (' + it.description + ')' : id}, ${this._money(it ? it.total : 0)}`);
+                        made.push(cnRef);
+                    }
+                } catch (e) {
+                    alert((made.length ? `Created ${made.join(', ')}, then stopped. ` : '') + 'Could not start the purchase: ' + (e.message || e));
+                }
+                this.clearCache && this.clearCache();
+                if (!made.length) return;
+                if (made.length === 1) { alert(`${made[0]} is now in your Procurement queue. Raise the PO from it as usual.`); await this.viewConceptNoteDetails(made[0]); }
+                else { alert(`${made.length} concept notes are now in your Procurement queue, one per item:\n\n${made.join('\n')}\n\nRaise a PO from each as usual.`); await this.viewProcPlan(ref); }
             },
             async printProcPlan(ref) {
                 const cur = this._ppCurrent && this._ppCurrent.plan.ref === ref ? this._ppCurrent : null;
