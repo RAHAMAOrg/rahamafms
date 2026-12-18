@@ -10702,7 +10702,7 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
                     <div class="header" style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
                         <div><h2>💵 Salary advance</h2><p>An early payment of part of your salary, repaid by equal monthly deductions. Interest-free. Your request is private: only the Budget Owner, the ED, Finance and the payroll officers see it.</p></div>
                         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                            ${this._saPayOfficer() ? `<button class="btn btn-secondary" onclick="app.renderSalaryNetPay()">Net pay on record</button>` : ''}
+                            ${this._payrollAdmin ? `<button class="btn btn-secondary" onclick="app.renderSalaryNetPay()">Net pay on record</button>` : ''}
                             <button class="btn btn-primary" onclick="app.openSalaryAdvanceForm()">➕ Request an advance</button></div></div>
                     ${waits.length ? `<div style="background:#FFF8E1;border:2px solid #F59E0B;border-radius:12px;padding:16px 20px;margin-bottom:22px;"><div style="font-weight:700;color:#92400E;margin-bottom:10px;">Waiting for you (${waits.length})</div>${table(waits)}</div>` : ''}
                     ${this._saPayOfficer() && dueNow.length ? `<div style="background:#E8F5E9;border:1px solid #A5D6A7;border-radius:12px;padding:16px 20px;margin-bottom:22px;"><div style="font-weight:700;color:#1B5E20;margin-bottom:6px;">Deductions due by this month's payroll (${dueNow.length})</div><div style="font-size:12px;color:#33691E;margin-bottom:10px;">Deduct these from net pay in the payroll file, then tick them off on each advance.</div>${table(dueNow)}</div>` : ''}
@@ -10718,10 +10718,10 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
                 this._saLim = lim;
                 const next = (() => { const d = new Date(); d.setMonth(d.getMonth() + 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); })();
                 const blocked = lim.open_ref ? `You already have a salary advance (${escHtml(lim.open_ref)}) that is not fully repaid. The policy allows one at a time.`
-                    : !lim.net_pay ? 'Your net salary is not on record in the FMS yet, so the limits cannot be worked out. Ask Finance to add it, then come back.' : '';
+                    : !lim.net_pay ? 'Your net salary is not on record in the FMS yet, so the limits cannot be worked out. Ask the payroll officers to add it, then come back.' : '';
                 const inp = 'width:100%;padding:9px;border:1px solid #ccc;border-radius:8px;font-size:14px;';
                 content.innerHTML = `
-                    <div class="header"><h2>Salary Advance Request </h2><p>Salary Advancement Policy. Advances are interest-free and repaid by salary deduction.</p></div>
+                    <div class="header"><h2>Salary Advance Request (Appendix A)</h2><p>Salary Advancement Policy. Advances are interest-free and repaid by salary deduction.</p></div>
                     ${blocked ? `<div style="background:#FEE2E2;border:1px solid #FCA5A5;border-radius:10px;padding:14px 16px;margin-bottom:16px;color:#991B1B;">${blocked}</div>` : ''}
                     <div style="background:#fff;border:1px solid var(--border);border-radius:12px;padding:18px;max-width:760px;${blocked ? 'opacity:.55;pointer-events:none;' : ''}">
                         <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">
@@ -10806,7 +10806,7 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
                     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:12px;">
                         ${kv('Staff ID / Department', escHtml(a.department || '—'))}${kv('Date of request', new Date(a.created_at).toLocaleDateString('en-GB'))}${kv('Category', escHtml(cat[0]))}
                         ${kv('Amount requested', '<b>' + this._money(a.amount) + '</b>')}${kv('Repayment', `${a.months} month(s) × ${this._money(a.installment)}`)}${kv('Deductions start', escHtml(this._saMonth(a.start_month)))}
-                        ${this._saOfficer() ? kv('Net salary at request', this._money(a.net_pay)) : ''}${a.project_code ? kv('Charged to', escHtml(a.project_code + ' · ' + (a.budget_line || '') + (a.line_name ? ' ' + a.line_name : ''))) : ''}</div>
+                        ${a.net_pay != null && a.staff_name !== me ? kv('Net salary at request', this._money(a.net_pay)) : ''}${a.project_code ? kv('Charged to', escHtml(a.project_code + ' · ' + (a.budget_line || '') + (a.line_name ? ' ' + a.line_name : ''))) : ''}</div>
                     <div style="font-size:13px;margin-bottom:16px;"><b>Reason:</b> ${escHtml(a.reason)}</div>
                     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin-bottom:22px;">
                         ${cell('Staff signature', sig('sa_request'), a.staff_name)}
@@ -10907,7 +10907,7 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
                 const { data, error } = await supabaseClient.rpc('salary_advance_netpay_list');
                 if (error) { alert(error.message); return; }
                 this._saNetRows = data || [];
-                content.innerHTML = `<div class="header" style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;"><div><h2>Net pay on record</h2><p>The salary advance limits are worked out from each person's net monthly salary. Enter it here, or leave it blank to use the amount on the last paid payroll. Only Finance and the payroll officers see this page.</p></div><button class="btn btn-secondary" onclick="app.renderSalaryAdvances()">← Back</button></div>
+                content.innerHTML = `<div class="header" style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;"><div><h2>Net pay on record</h2><p>The salary advance limits are worked out from each person's net monthly salary. Enter it here, or leave it blank to use the amount on the last paid payroll. Only the payroll officers see this page.</p></div><button class="btn btn-secondary" onclick="app.renderSalaryAdvances()">← Back</button></div>
                     <div class="table-container"><table><thead><tr><th>Staff</th><th style="text-align:right;">From last paid payroll</th><th>Net pay set here (₦)</th><th></th></tr></thead><tbody>
                     ${(data || []).map((r, i) => `<tr><td>${escHtml(r.name)}</td><td style="text-align:right;">${r.from_payroll ? this._money(r.from_payroll) : '<span style="color:#999;">No match</span>'}</td>
                         <td><input id="saNp${i}" type="number" min="0" step="1000" value="${r.net_pay || ''}" style="width:150px;padding:6px;border:1px solid #ccc;border-radius:6px;"></td>
