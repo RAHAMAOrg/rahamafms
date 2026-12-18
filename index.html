@@ -689,6 +689,7 @@
                 <li><button onclick="app.showView('myConceptNotes')" data-view="myConceptNotes">My Concept Notes</button></li>
                 <li><button onclick="app.showView('payment')" data-view="payment">Request Payment</button></li>
                 <li><button onclick="app.showView('retirement')" data-view="retirement">Submit Retirement</button></li>
+                <li><button id="salaryAdvBtn" onclick="app.showView('salaryAdvance')" data-view="salaryAdvance">💵 Salary Advance</button></li>
                 <li><button onclick="app._nextMode=null;app.showView('approvals')" data-view="approvals">My Approvals</button></li>
                 <li class="nav-group">Operations</li>
                 <li><button id="fleetBtn" onclick="app.showView('fleet')" data-view="fleet">🚗 Fleet</button></li>
@@ -1810,6 +1811,7 @@
                         case 'fleet': this.renderFleet(content).catch(e => console.error(e)); break;
                         case 'store': this.renderStore(content).catch(e => console.error(e)); break;
                         case 'payroll': this.renderPayroll(content).catch(e => console.error(e)); break;
+                        case 'salaryAdvance': this.renderSalaryAdvances(content).catch(e => console.error(e)); break;
                         case 'staffadmin': this.renderStaffAdmin(content).catch(e => console.error(e)); break;
                         case 'reports': this.renderReports(content); break;
                         case 'settings': this.renderSettings(content); break;
@@ -1825,7 +1827,7 @@
             _SECTIONS: {
                 mywork: { title: 'My work', sub: 'Your own concept notes, payments, retirements and requests', groups: [
                     ['Concept notes', [['conceptNote', 'New concept note', 'Plan an activity and its budget'], ['myConceptNotes', 'My concept notes', 'Track, edit and close your concept notes']]],
-                    ['Money', [['payment', 'Request payment', 'Against an approved concept note'], ['retirement', 'Submit retirement', 'Receipts for money you were advanced']]],
+                    ['Money', [['payment', 'Request payment', 'Against an approved concept note'], ['retirement', 'Submit retirement', 'Receipts for money you were advanced'], ['salaryAdvance', 'Salary advance', 'Ask for part of your salary early']]],
                     ['Requests', [['fleet', 'Vehicle requests', 'Request a vehicle; trips need Security clearance'], ['store', 'Store requests', 'Request items from bulk stock']]] ] },
                 ops: { title: 'Operations', sub: 'Vehicles, store, procurement, staff and payroll', groups: [
                     ['Logistics', [['fleet', 'Fleet', 'Vehicle requests, trips and Security clearance'], ['store', 'Store', 'Bulk stock and item requests']]],
@@ -1836,7 +1838,7 @@
                     ['Oversight', [['superAdmin', 'System overview', 'Every record in the FMS, by type'], ['auditTrail', 'Audit trail', 'Who did what, and when'], ['exceptions', 'Exceptions', 'Records that broke a rule'], ['budgetLog', 'Budget changes', 'Every change to a budget line'], ['reconciliation', 'Reconciliation', 'Bank and cash reconciliation']]],
                     ['Other tools', [['@tracker', 'Project tracker', 'Grants and project milestones'], ['@expense', 'Expense tracker', 'Every expense by project and budget line']]] ] }
             },
-            _VIEW_SEC: { conceptNote: 'mywork', myConceptNotes: 'mywork', payment: 'mywork', retirement: 'mywork', secMywork: 'mywork', approvals: 'approvals',
+            _VIEW_SEC: { conceptNote: 'mywork', myConceptNotes: 'mywork', payment: 'mywork', retirement: 'mywork', salaryAdvance: 'mywork', secMywork: 'mywork', approvals: 'approvals',
                 fleet: 'ops', store: 'ops', staffadmin: 'ops', payroll: 'ops', procPlans: 'ops', secOps: 'ops',
                 reports: 'reports', quarterlyReport: 'reports', donorPortal: 'reports', superAdmin: 'reports', auditTrail: 'reports', exceptions: 'reports', budgetLog: 'reports', reconciliation: 'reports', secReports: 'reports' },
             _markSection(viewName) {
@@ -2455,7 +2457,7 @@
             },
             // Search by reference (CN, PAY, PO, GRR, VR, SR, PP, RET) or by vendor / activity
             // Screens this person can open, matched by name, description or common words
-            _FIND_KW: { payroll: 'salary salaries pay staff monthly', fleet: 'vehicle car trip driver fuel odometer transport', store: 'items stock bulk release', reports: 'budget spending expense downloads burn',
+            _FIND_KW: { salaryAdvance: 'salary advance loan early pay deduction', payroll: 'salary salaries pay staff monthly', fleet: 'vehicle car trip driver fuel odometer transport', store: 'items stock bulk release', reports: 'budget spending expense downloads burn',
                 procPlans: 'procurement plan po purchase', staffadmin: 'add staff exit access archive', retirement: 'retire receipts advance unretired', payment: 'pay request advance money',
                 conceptNote: 'cn activity budget plan new', myConceptNotes: 'cn my concept notes', exceptions: 'rule broken', budgetLog: 'budget change edit', auditTrail: 'history who did log',
                 superAdmin: 'all records overview system', quarterlyReport: 'quarter', donorPortal: 'donor', approvals: 'approve sign waiting pending', '@expense': 'expense tracker budget line', '@tracker': 'project tracker grant milestone' },
@@ -6874,6 +6876,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
             async viewConceptNoteDetails(refNumber) {
                 if (String(refNumber || '').startsWith('PP-')) return this.viewProcPlan(refNumber);
                 if (String(refNumber || '').startsWith('VR-')) return this.viewFleetRequest(refNumber);
+                if (String(refNumber || '').startsWith('SA-')) return this.viewSalaryAdvance(refNumber);
                 if (String(refNumber || '').startsWith('SR-')) { this._storeTab = 'requests'; return this.showView('store'); }
                 const r = await this._viewConceptNoteDetailsInner(refNumber);
                 try { await this._ppCnBanner(refNumber); } catch (e) {}
@@ -10169,7 +10172,7 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
             async _signStep(ref, ctx, title, declaration) {
                 const sig = await this._showSignaturePad(title, `I, ${this.currentUser}, ${declaration}`);
                 if (!sig) return false;
-                const kind = ctx.startsWith('vr_') ? 'vehicle_request' : 'store_request';
+                const kind = ctx.startsWith('vr_') ? 'vehicle_request' : ctx.startsWith('sa_') ? 'salary_advance' : 'store_request';
                 const { error } = await supabaseClient.from('document_signatures').insert([{
                     docRef: ref, docType: kind, relatedRef: ref, signerName: this.currentUser, signerRole: this.getUserRole(),
                     signatureData: sig, signedAt: new Date().toISOString(), pageContext: ctx }]);
@@ -10654,6 +10657,294 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
                     <div style="background:#F3F4F6;border-radius:8px;padding:12px;font-size:14px;margin:10px 0;">Email: <b>${escHtml(email.toLowerCase())}</b><br>Temporary password: <b style="font-family:monospace;">${escHtml(pw)}</b></div>
                     <p style="font-size:12px;color:#6B7280;">Shown only now. Give it to them privately and ask them to change it after they sign in.</p>
                     <button class="btn btn-primary" onclick="app.renderStaffAdmin()">Done</button>`;
+            },
+
+            // ================= SALARY ADVANCES =================
+            // Salary Advancement Policy, Appendix A (request) and B (deduction agreement).
+            // Staff see their own; BO, ED, Finance signers and payroll officers see all.
+            // The database checks the policy limits and every step; the page only shows them.
+            _SA_CAT: { emergency: ['Emergency', 1.0, 6, 2], planned: ['Planned', 0.5, 4, 1], exceptional: ['Exceptional (ED approval)', 1.5, 8, null] },
+            _saChip(s) {
+                const m = { pending_bo: ['With Budget Owner', '#92400E', '#FEF3C7'], pending_ed: ['With ED', '#92400E', '#FEF3C7'],
+                    awaiting_agreement: ['Approved: staff to sign agreement', '#1E40AF', '#DBEAFE'], finance_review: ['With Finance: review', '#5B21B6', '#EDE9FE'],
+                    finance_pay: ['With Finance: final approval & payment', '#5B21B6', '#EDE9FE'], repaying: ['Paid: being repaid', '#065F46', '#D1FAE5'],
+                    repaid: ['Fully repaid', '#374151', '#E5E7EB'], declined: ['Declined', '#991B1B', '#FEE2E2'], cancelled: ['Withdrawn', '#6B7280', '#F3F4F6'] }[s] || [s, '#374151', '#F3F4F6'];
+                return `<span style="display:inline-block;padding:3px 10px;border-radius:12px;font-size:11px;font-weight:700;color:${m[1]};background:${m[2]};white-space:nowrap;">${escHtml(m[0])}</span>`;
+            },
+            _saMonth(d) { if (!d) return ''; return new Date(String(d).slice(0, 10) + 'T00:00:00').toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }); },
+            _saWaitsForMe(a) {
+                const me = this.currentUser, role = this.getUserRole(), st = this.getFinanceStage(me);
+                if (a.staff_name === me) return a.status === 'awaiting_agreement';
+                return (a.status === 'pending_bo' && role === 'budgetOwner') || (a.status === 'pending_ed' && role === 'ed')
+                    || (a.status === 'finance_review' && st === 'reviewer') || (a.status === 'finance_pay' && st === 'authorizer');
+            },
+            _saOfficer() { return ['budgetOwner', 'ed'].includes(this.getUserRole()) || ['reviewer', 'authorizer'].includes(this.getFinanceStage(this.currentUser)) || !!this._payrollAdmin; },
+            _saPayOfficer() { return ['reviewer', 'authorizer'].includes(this.getFinanceStage(this.currentUser)) || !!this._payrollAdmin; },
+
+            async renderSalaryAdvances(content) {
+                content = content || document.getElementById('mainContent');
+                content.innerHTML = '<div class="empty-state"><p>Loading…</p></div>';
+                if (this._payrollAdmin === undefined) { try { const r = await supabaseClient.rpc('payroll_is_admin'); this._payrollAdmin = r.data === true; } catch (e) { this._payrollAdmin = false; } }
+                const { data, error } = await supabaseClient.rpc('salary_advance_list');
+                if (error) { content.innerHTML = `<div class="empty-state"><h2>Salary advance</h2><p>Could not load: ${escHtml(error.message)}</p></div>`; return; }
+                const all = data || [], me = this.currentUser;
+                const mine = all.filter(a => a.staff_name === me), waits = all.filter(a => this._saWaitsForMe(a));
+                const others = this._saOfficer() ? all.filter(a => a.staff_name !== me) : [];
+                const thisMonth = new Date(); const ym = thisMonth.getFullYear() + '-' + String(thisMonth.getMonth() + 1).padStart(2, '0');
+                const dueNow = others.concat(mine).filter(a => a.status === 'repaying' && a.next_due && String(a.next_due).slice(0, 7) <= ym);
+                const row = a => `<tr><td><a href="#" onclick="app.viewSalaryAdvance('${escHtml(a.ref)}');return false;"><b>${escHtml(a.ref)}</b></a></td>
+                    <td>${escHtml(a.staff_name)}</td><td>${escHtml((this._SA_CAT[a.category] || [a.category])[0])}</td>
+                    <td style="text-align:right;">${this._money(a.amount)}</td><td style="text-align:right;">${a.months} × ${this._money(a.installment)}</td>
+                    <td style="text-align:right;">${this._money(a.repaid || 0)}</td><td>${this._saChip(a.status)}</td>
+                    <td><button class="action-btn ${this._saWaitsForMe(a) ? 'approve' : 'view'}" onclick="app.viewSalaryAdvance('${escHtml(a.ref)}')">${this._saWaitsForMe(a) ? 'Act' : 'Open'}</button></td></tr>`;
+                const table = list => `<div class="table-container"><table><thead><tr><th>Ref</th><th>Staff</th><th>Category</th><th style="text-align:right;">Amount</th><th style="text-align:right;">Repayment</th><th style="text-align:right;">Repaid</th><th>Status</th><th></th></tr></thead><tbody>${list.map(row).join('')}</tbody></table></div>`;
+                content.innerHTML = `
+                    <div class="header" style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
+                        <div><h2>💵 Salary advance</h2><p>An early payment of part of your salary, repaid by equal monthly deductions. Interest-free. Your request is private: only the Budget Owner, the ED, Finance and the payroll officers see it.</p></div>
+                        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                            ${this._saPayOfficer() ? `<button class="btn btn-secondary" onclick="app.renderSalaryNetPay()">Net pay on record</button>` : ''}
+                            <button class="btn btn-primary" onclick="app.openSalaryAdvanceForm()">➕ Request an advance</button></div></div>
+                    ${waits.length ? `<div style="background:#FFF8E1;border:2px solid #F59E0B;border-radius:12px;padding:16px 20px;margin-bottom:22px;"><div style="font-weight:700;color:#92400E;margin-bottom:10px;">Waiting for you (${waits.length})</div>${table(waits)}</div>` : ''}
+                    ${this._saPayOfficer() && dueNow.length ? `<div style="background:#E8F5E9;border:1px solid #A5D6A7;border-radius:12px;padding:16px 20px;margin-bottom:22px;"><div style="font-weight:700;color:#1B5E20;margin-bottom:6px;">Deductions due by this month's payroll (${dueNow.length})</div><div style="font-size:12px;color:#33691E;margin-bottom:10px;">Deduct these from net pay in the payroll file, then tick them off on each advance.</div>${table(dueNow)}</div>` : ''}
+                    <h3 style="font-family:'Plus Jakarta Sans',sans-serif;margin:0 0 8px;">My advances</h3>
+                    ${mine.length ? table(mine) : '<div class="empty-state" style="padding:20px;"><p>You have no salary advance.</p></div>'}
+                    ${others.length ? `<h3 style="font-family:'Plus Jakarta Sans',sans-serif;margin:22px 0 8px;">All staff advances</h3>${table(others)}` : ''}`;
+            },
+
+            async openSalaryAdvanceForm() {
+                const content = document.getElementById('mainContent');
+                const { data: lim, error } = await supabaseClient.rpc('salary_advance_limits');
+                if (error) { alert(error.message); return; }
+                this._saLim = lim;
+                const next = (() => { const d = new Date(); d.setMonth(d.getMonth() + 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); })();
+                const blocked = lim.open_ref ? `You already have a salary advance (${escHtml(lim.open_ref)}) that is not fully repaid. The policy allows one at a time.`
+                    : !lim.net_pay ? 'Your net salary is not on record in the FMS yet, so the limits cannot be worked out. Ask Finance to add it, then come back.' : '';
+                const inp = 'width:100%;padding:9px;border:1px solid #ccc;border-radius:8px;font-size:14px;';
+                content.innerHTML = `
+                    <div class="header"><h2>Salary Advance Request (Appendix A)</h2><p>Salary Advancement Policy. Advances are interest-free and repaid by salary deduction.</p></div>
+                    ${blocked ? `<div style="background:#FEE2E2;border:1px solid #FCA5A5;border-radius:10px;padding:14px 16px;margin-bottom:16px;color:#991B1B;">${blocked}</div>` : ''}
+                    <div style="background:#fff;border:1px solid var(--border);border-radius:12px;padding:18px;max-width:760px;${blocked ? 'opacity:.55;pointer-events:none;' : ''}">
+                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px;">
+                            <label style="font-size:12px;color:#555;">Full name<input value="${escHtml(lim.name)}" disabled style="${inp}background:#f5f5f5;"></label>
+                            <label style="font-size:12px;color:#555;">Staff ID / Department<input id="saDept" value="${escHtml(lim.department || '')}" style="${inp}"></label>
+                            <label style="font-size:12px;color:#555;">Date of request<input value="${new Date().toLocaleDateString('en-GB')}" disabled style="${inp}background:#f5f5f5;"></label>
+                            <label style="font-size:12px;color:#555;">Net monthly salary on record<input value="${lim.net_pay ? this._money(lim.net_pay) : 'Not on record'}" disabled style="${inp}background:#f5f5f5;"></label></div>
+                        <div style="font-size:12px;color:#555;margin-bottom:6px;">Category</div>
+                        <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+                            ${Object.entries(this._SA_CAT).map(([k, c]) => `<label style="flex:1;min-width:190px;border:1px solid #ddd;border-radius:10px;padding:10px;cursor:pointer;font-size:13px;">
+                                <input type="radio" name="saCat" value="${k}" onchange="app._saLimits()"> <b>${c[0]}</b><div style="font-size:11px;color:#666;margin-top:4px;">Up to ${c[1] * 100}% of net salary${lim.net_pay ? ' (' + this._money(lim.net_pay * c[1]) + ')' : ''}, repaid over up to ${c[2]} months${c[3] ? ', ' + c[3] + ' per year (used: ' + ((lim.used || {})[k] || 0) + ')' : ', case by case'}</div></label>`).join('')}</div>
+                        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:12px;">
+                            <label style="font-size:12px;color:#555;">Amount requested (₦)<input id="saAmt" type="number" min="1" step="1000" oninput="app._saLimits()" style="${inp}"></label>
+                            <label style="font-size:12px;color:#555;">Repayment period (months)<input id="saMonths" type="number" min="1" max="8" value="1" oninput="app._saLimits()" style="${inp}"></label>
+                            <label style="font-size:12px;color:#555;">Start month for deduction<input id="saStart" type="month" min="${next}" value="${next}" style="${inp}"></label></div>
+                        <label style="font-size:12px;color:#555;display:block;margin-bottom:12px;">Reason (brief, no sensitive detail required)<textarea id="saReason" rows="3" style="${inp}" placeholder="For example: school fees, rent renewal, medical emergency"></textarea></label>
+                        <div id="saCheck" style="font-size:13px;margin-bottom:12px;"></div>
+                        <label style="display:flex;gap:8px;font-size:13px;margin-bottom:14px;"><input type="checkbox" id="saDecl"> I confirm the information is true and I agree to repayment via salary deduction per this Policy.</label>
+                        <div style="display:flex;gap:10px;"><button class="btn btn-primary" onclick="app._saSubmit()">Sign and submit</button><button class="btn btn-secondary" onclick="app.renderSalaryAdvances()">Cancel</button></div></div>`;
+            },
+            _saLimits() {
+                const box = document.getElementById('saCheck'); if (!box) return;
+                const cat = (document.querySelector('input[name="saCat"]:checked') || {}).value, lim = this._saLim || {};
+                const amt = Number(document.getElementById('saAmt').value || 0), n = Number(document.getElementById('saMonths').value || 0);
+                if (!cat || !lim.net_pay) { box.innerHTML = ''; return; }
+                const c = this._SA_CAT[cat], max = Math.round(lim.net_pay * c[1]), inst = n ? Math.ceil(amt / n) : 0, cap40 = Math.round(lim.net_pay * 0.4);
+                const probs = [];
+                if (amt > max) probs.push(`The most for a ${c[0].toLowerCase()} advance is ${this._money(max)}.`);
+                if (n > c[2]) probs.push(`It must be repaid within ${c[2]} months.`);
+                if (inst > cap40) probs.push(`The monthly deduction (${this._money(inst)}) is more than 40% of your net salary (${this._money(cap40)}).`);
+                if (c[3] && ((lim.used || {})[cat] || 0) >= c[3]) probs.push(`You have used your ${c[3]} ${cat} advance(s) for this year.`);
+                box.innerHTML = probs.length ? `<div style="color:#B91C1C;">⚠ ${probs.join(' ')}</div>`
+                    : amt && n ? `<div style="color:#1B5E20;">✓ Within the policy: ${n} deduction(s) of about ${this._money(inst)} a month.</div>` : '';
+            },
+            async _saSubmit() {
+                const cat = (document.querySelector('input[name="saCat"]:checked') || {}).value;
+                const amt = Number(document.getElementById('saAmt').value || 0), n = Number(document.getElementById('saMonths').value || 0);
+                const start = document.getElementById('saStart').value, reason = document.getElementById('saReason').value.trim();
+                if (!cat) { alert('Choose a category.'); return; }
+                if (!amt || !n || !start || !reason) { alert('Fill in the amount, repayment period, start month and reason.'); return; }
+                if (!document.getElementById('saDecl').checked) { alert('Tick the declaration to continue.'); return; }
+                if (!await this._signStep('pending:sa', 'sa_request', 'Salary Advance Request',
+                    `request a ${cat} salary advance of ${this._money(amt)}, repaid over ${n} month(s) by salary deduction, and confirm the information is true.`)) return;
+                const { data: ref, error } = await supabaseClient.rpc('salary_advance_request', { p_category: cat, p_amount: amt, p_reason: reason,
+                    p_months: n, p_start_month: start + '-01', p_department: document.getElementById('saDept').value });
+                if (error) { alert('Could not submit: ' + error.message); return; }
+                alert(`${ref} has been sent to the Budget Owner.`);
+                this.viewSalaryAdvance(ref);
+            },
+
+            async viewSalaryAdvance(ref) {
+                const content = document.getElementById('mainContent');
+                const { data: a, error } = await supabaseClient.rpc('salary_advance_get', { p_ref: ref });
+                if (error) { alert(error.message); return; }
+                this._saCur = a;
+                const me = this.currentUser, role = this.getUserRole(), sigs = a.signatures || [];
+                const sig = ctx => [...sigs].reverse().find(s => s.ctx === ctx);
+                const cell = (label, s, name, at, extra) => `<div style="border:1px solid ${s || name ? '#A5D6A7' : 'var(--border)'};background:${s || name ? '#F1F8E9' : '#fff'};border-radius:10px;padding:10px 12px;">
+                    <div style="font-size:11px;color:#777;">${label}</div>${s && s.img ? `<img src="${s.img}" alt="signature" style="height:40px;max-width:100%;display:block;margin:4px 0;">` : ''}
+                    <div style="font-size:13px;font-weight:600;">${escHtml(name || (s && s.name) || '')}</div><div style="font-size:11px;color:#555;">${at ? new Date(at).toLocaleString('en-NG') : (s ? new Date(s.at).toLocaleString('en-NG') : 'Not yet')}</div>${extra || ''}</div>`;
+                const cat = this._SA_CAT[a.category] || [a.category];
+                const kv = (k, v) => `<div style="background:#fff;border:1px solid var(--border);border-radius:10px;padding:10px 12px;"><div style="font-size:11px;color:#777;">${k}</div><div style="margin-top:4px;font-size:13px;">${v}</div></div>`;
+                const st = this.getFinanceStage(me), notMine = a.staff_name !== me;
+                const act = notMine && ((a.status === 'pending_bo' && role === 'budgetOwner') || (a.status === 'pending_ed' && role === 'ed')
+                    || (a.status === 'finance_review' && st === 'reviewer') || (a.status === 'finance_pay' && st === 'authorizer'));
+                const step = { pending_bo: 'bo', pending_ed: 'ed', finance_review: 'review', finance_pay: 'pay' }[a.status];
+                const needLine = act && (step === 'bo' || (step === 'ed' && !a.project_code));
+                let lineUi = '';
+                if (needLine) {
+                    const { data: pj } = await supabaseClient.rpc('salary_advance_projects');
+                    lineUi = `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;">
+                        <label style="font-size:12px;">Charge to project<select id="saProj" onchange="app._saLoadLines()" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:8px;"><option value="">Choose…</option>${(pj || []).map(p => `<option value="${escHtml(p.code)}">${escHtml(p.code)} · ${escHtml(p.name)}</option>`).join('')}</select></label>
+                        <label style="font-size:12px;">Budget line<select id="saLine" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:8px;"><option value="">Choose the project first</option></select></label></div>`;
+                }
+                const ded = a.deductions || [];
+                const canTick = this._saPayOfficer() && ['repaying', 'repaid'].includes(a.status);
+                content.innerHTML = `
+                    <div class="header" style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;"><div><h2>💵 ${escHtml(a.ref)}</h2><p>Salary advance for <b>${escHtml(a.staff_name)}</b> · ${this._saChip(a.status)}</p></div>
+                        <div style="display:flex;gap:8px;"><button class="btn btn-secondary" onclick="app.printSalaryAdvance()">🖨 Print forms</button><button class="btn btn-secondary" onclick="app.renderSalaryAdvances()">← Back</button></div></div>
+                    ${a.status === 'declined' ? `<div style="background:#FEE2E2;border:1px solid #FCA5A5;border-radius:10px;padding:12px 16px;margin-bottom:16px;color:#991B1B;"><b>Declined by ${escHtml(a.declined_by || '')}:</b> ${escHtml(a.decline_reason || '')}<div style="font-size:12px;margin-top:4px;">You may appeal in writing to the Executive Director within 7 working days.</div></div>` : ''}
+                    <h3 style="font-family:'Plus Jakarta Sans',sans-serif;margin:0 0 8px;">Appendix A · Request</h3>
+                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:12px;">
+                        ${kv('Staff ID / Department', escHtml(a.department || '—'))}${kv('Date of request', new Date(a.created_at).toLocaleDateString('en-GB'))}${kv('Category', escHtml(cat[0]))}
+                        ${kv('Amount requested', '<b>' + this._money(a.amount) + '</b>')}${kv('Repayment', `${a.months} month(s) × ${this._money(a.installment)}`)}${kv('Deductions start', escHtml(this._saMonth(a.start_month)))}
+                        ${this._saOfficer() ? kv('Net salary at request', this._money(a.net_pay)) : ''}${a.project_code ? kv('Charged to', escHtml(a.project_code + ' · ' + (a.budget_line || '') + (a.line_name ? ' ' + a.line_name : ''))) : ''}</div>
+                    <div style="font-size:13px;margin-bottom:16px;"><b>Reason:</b> ${escHtml(a.reason)}</div>
+                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin-bottom:22px;">
+                        ${cell('Staff signature', sig('sa_request'), a.staff_name)}
+                        ${cell('Budget Owner (budget approval)', a.bo_by ? sig('sa_bo') : null, a.bo_by, a.bo_at, a.bo_note ? `<div style="font-size:11px;margin-top:4px;">${escHtml(a.bo_note)}</div>` : '')}
+                        ${cell('ED approval', a.ed_by ? sig('sa_ed') : null, a.ed_by, a.ed_at, a.ed_note ? `<div style="font-size:11px;margin-top:4px;">${escHtml(a.ed_note)}</div>` : '')}
+                        ${cell('Finance review', a.fin_review_by ? sig('sa_review') : null, a.fin_review_by, a.fin_review_at)}
+                        ${cell('Finance: approved and paid', a.paid_by ? sig('sa_pay') : null, a.paid_by, a.paid_at, a.paid_date ? `<div style="font-size:11px;margin-top:4px;">Paid ${new Date(a.paid_date).toLocaleDateString('en-GB')}${a.payment_ref ? ' · ' + escHtml(a.payment_ref) : ''}</div>` : '')}</div>
+                    ${['awaiting_agreement', 'finance_review', 'finance_pay', 'repaying', 'repaid'].includes(a.status) ? `
+                    <h3 style="font-family:'Plus Jakarta Sans',sans-serif;margin:0 0 8px;">Appendix B · Salary Advance & Deduction Agreement</h3>
+                    <div style="background:#fff;border:1px solid var(--border);border-radius:12px;padding:14px 16px;font-size:13px;line-height:1.6;margin-bottom:12px;">${this._saAgreementText(a)}</div>
+                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin-bottom:22px;">
+                        ${cell('Staff signature', a.agreed_at ? sig('sa_agreement') : null, a.agreed_at ? a.staff_name : '', a.agreed_at)}
+                        ${cell('For the Organisation (ED)', a.ed_by ? sig('sa_ed') : (a.bo_by ? sig('sa_bo') : null), a.ed_by || a.bo_by, a.ed_at || a.bo_at)}</div>` : ''}
+                    ${a.status === 'awaiting_agreement' && a.staff_name === me ? `<div style="background:#FFF8E1;border:2px solid #F59E0B;border-radius:12px;padding:16px 18px;margin-bottom:18px;">
+                        <div style="font-weight:700;color:#92400E;margin-bottom:8px;">Your advance is approved. Sign the agreement above so Finance can pay it.</div>
+                        <button class="btn btn-primary" onclick="app._saAgree()">✍️ Sign the agreement</button></div>` : ''}
+                    ${act ? `<div style="background:#FFF8E1;border:2px solid #F59E0B;border-radius:12px;padding:16px 18px;margin-bottom:18px;">
+                        <div style="font-weight:700;color:#92400E;margin-bottom:10px;">✍️ Your decision as ${({ bo: 'Budget Owner', ed: 'Executive Director', review: 'Finance reviewer', pay: 'Finance (final approval and payment)' })[step]}</div>
+                        ${step === 'bo' ? '<div style="font-size:12px;color:#555;margin-bottom:10px;">Check that the staff member is confirmed (probation done, at least 6 months\' service) and choose the budget the advance is charged to.</div>' : ''}
+                        ${lineUi}
+                        ${step === 'pay' ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;"><label style="font-size:12px;">Date paid<input id="saPaidDate" type="date" value="${new Date().toISOString().slice(0, 10)}" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:8px;"></label><label style="font-size:12px;">Bank / transfer reference<input id="saPayRef" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:8px;"></label></div>` : ''}
+                        <textarea id="saNote" rows="2" placeholder="Note (required if you decline; the staff member will see it)" style="width:100%;padding:8px;border:1px solid #ccc;border-radius:8px;margin-bottom:10px;"></textarea>
+                        <div style="display:flex;gap:10px;flex-wrap:wrap;"><button class="btn btn-primary" onclick="app._saDecide('${step}', true)">✓ ${step === 'pay' ? 'Approve and mark paid' : step === 'review' ? 'Reviewed' : 'Approve'}</button>
+                        <button class="btn btn-secondary" style="color:#B91C1C;border-color:#B91C1C;" onclick="app._saDecide('${step}', false)">✗ Decline</button></div></div>` : ''}
+                    ${a.staff_name === me && ['pending_bo', 'pending_ed', 'awaiting_agreement', 'finance_review'].includes(a.status) ? `<button class="btn btn-secondary" style="font-size:12px;margin-bottom:18px;" onclick="app._saCancel()">Withdraw this request</button>` : ''}
+                    ${a.post_error ? `<div style="font-size:12px;color:#B45309;margin-bottom:12px;">Could not post to the Expense Tracker: ${escHtml(a.post_error)}</div>` : ''}
+                    <h3 style="font-family:'Plus Jakarta Sans',sans-serif;margin:0 0 8px;">Deduction schedule</h3>
+                    <div class="table-container"><table><thead><tr><th>Month</th><th style="text-align:right;">Amount</th><th>Status</th>${canTick ? '<th></th>' : ''}</tr></thead><tbody>
+                        ${ded.map(d => `<tr><td>${escHtml(this._saMonth(d.due_month))}</td><td style="text-align:right;">${this._money(d.amount)}</td>
+                            <td>${d.deducted ? `✓ Deducted <span style="font-size:11px;color:#777;">${escHtml(d.recorded_by || '')}</span>` : '<span style="color:#999;">Due</span>'}</td>
+                            ${canTick ? `<td><button class="action-btn view" onclick="app._saTick(${d.id}, ${!d.deducted})">${d.deducted ? 'Undo' : 'Mark deducted'}</button></td>` : ''}</tr>`).join('')}
+                        <tr><td><b>Repaid so far</b></td><td style="text-align:right;"><b>${this._money(a.repaid || 0)}</b></td><td>Balance ${this._money(Number(a.amount) - Number(a.repaid || 0))}</td>${canTick ? '<td></td>' : ''}</tr></tbody></table></div>
+                    ${canTick && a.status === 'repaying' ? `<button class="btn btn-secondary" style="font-size:12px;margin-top:10px;" onclick="app._saSettle()">Record early repayment / settlement from final pay</button>` : ''}`;
+            },
+            _saAgreementText(a) {
+                const on = a.agreed_at ? new Date(a.agreed_at).toLocaleDateString('en-GB') : '____________';
+                return `This Agreement is made between Rahama Girl Child and Women Empowerment Initiative and <b>${escHtml(a.staff_name)}</b> (Staff) on <b>${on}</b>.<br>
+                    1. Advance Amount: <b>${this._money(a.amount)}</b>.
+                    2. Repayment: <b>${a.months}</b> equal installments of <b>${this._money(a.installment)}</b> per month, starting <b>${escHtml(this._saMonth(a.start_month))}</b>.
+                    3. Staff authorises the Organisation to deduct the above from monthly net salary until fully repaid.
+                    4. Outstanding balance on separation will be settled from final entitlements per Section 7.
+                    5. This advance is interest-free.`;
+            },
+            async _saLoadLines() {
+                const code = document.getElementById('saProj').value, sel = document.getElementById('saLine');
+                if (!code) { sel.innerHTML = '<option value="">Choose the project first</option>'; return; }
+                const { data } = await supabaseClient.rpc('salary_advance_lines', { p_code: code });
+                sel.innerHTML = '<option value="">Choose…</option>' + (data || []).map(l => `<option value="${escHtml(l.line_key)}" data-name="${escHtml(l.line_name || '')}">${escHtml(l.line_key)} · ${escHtml(l.line_name || '')}</option>`).join('');
+            },
+            async _saDecide(step, approve) {
+                const a = this._saCur; if (!a) return;
+                const note = (document.getElementById('saNote')?.value || '').trim();
+                if (!approve && !note) { alert('Give a brief reason for declining; the staff member will see it.'); return; }
+                const p = { p_ref: a.ref, p_step: step, p_approve: approve, p_note: note };
+                const projSel = document.getElementById('saProj');
+                if (approve && projSel) {
+                    const ls = document.getElementById('saLine');
+                    if (!projSel.value || !ls.value) { alert('Choose the project and budget line the advance is charged to.'); return; }
+                    p.p_project = projSel.value; p.p_line = ls.value; p.p_line_name = ls.selectedOptions[0]?.dataset.name || '';
+                }
+                if (step === 'pay' && approve) { p.p_paid_date = document.getElementById('saPaidDate').value || null; p.p_payment_ref = document.getElementById('saPayRef').value; }
+                const what = approve ? ({ bo: `approve this advance of ${this._money(a.amount)} for ${a.staff_name}, charged to ${p.p_project || ''} ${p.p_line || ''}`, ed: `give final approval to this salary advance of ${this._money(a.amount)} for ${a.staff_name}`,
+                    review: `confirm I have reviewed this salary advance of ${this._money(a.amount)} for ${a.staff_name}`, pay: `approve and confirm payment of ${this._money(a.amount)} to ${a.staff_name}` })[step] : `decline this salary advance for ${a.staff_name}`;
+                if (!await this._signStep(a.ref, 'sa_' + step, 'Salary advance', what + '.')) return;
+                const { error } = await supabaseClient.rpc('salary_advance_decide', p);
+                if (error) { alert(error.message); return; }
+                this.viewSalaryAdvance(a.ref);
+            },
+            async _saAgree() {
+                const a = this._saCur; if (!a) return;
+                if (!await this._signStep(a.ref, 'sa_agreement', 'Salary Advance & Deduction Agreement',
+                    `agree to repay the advance of ${this._money(a.amount)} in ${a.months} monthly deduction(s) of ${this._money(a.installment)} from my net salary, starting ${this._saMonth(a.start_month)}, and that any balance on separation is settled from my final entitlements.`)) return;
+                const { error } = await supabaseClient.rpc('salary_advance_decide', { p_ref: a.ref, p_step: 'agree', p_approve: true, p_note: null });
+                if (error) { alert(error.message); return; }
+                alert('Thank you. The advance is now with Finance for payment.');
+                this.viewSalaryAdvance(a.ref);
+            },
+            async _saCancel() {
+                const a = this._saCur; if (!a || !confirm('Withdraw this salary advance request?')) return;
+                const { error } = await supabaseClient.rpc('salary_advance_cancel', { p_ref: a.ref });
+                if (error) { alert(error.message); return; }
+                this.renderSalaryAdvances();
+            },
+            async _saTick(id, done) {
+                const { error } = await supabaseClient.rpc('salary_advance_mark_deducted', { p_deduction_id: id, p_done: done });
+                if (error) { alert(error.message); return; }
+                this.viewSalaryAdvance(this._saCur.ref);
+            },
+            async _saSettle() {
+                const note = prompt('How was the balance repaid? (for example: paid in full by transfer, or deducted from final pay)');
+                if (!note || !note.trim()) return;
+                const { error } = await supabaseClient.rpc('salary_advance_settle', { p_ref: this._saCur.ref, p_note: note.trim() });
+                if (error) { alert(error.message); return; }
+                this.viewSalaryAdvance(this._saCur.ref);
+            },
+            async renderSalaryNetPay() {
+                const content = document.getElementById('mainContent');
+                const { data, error } = await supabaseClient.rpc('salary_advance_netpay_list');
+                if (error) { alert(error.message); return; }
+                this._saNetRows = data || [];
+                content.innerHTML = `<div class="header" style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;"><div><h2>Net pay on record</h2><p>The salary advance limits are worked out from each person's net monthly salary. Enter it here, or leave it blank to use the amount on the last paid payroll. Only Finance and the payroll officers see this page.</p></div><button class="btn btn-secondary" onclick="app.renderSalaryAdvances()">← Back</button></div>
+                    <div class="table-container"><table><thead><tr><th>Staff</th><th style="text-align:right;">From last paid payroll</th><th>Net pay set here (₦)</th><th></th></tr></thead><tbody>
+                    ${(data || []).map((r, i) => `<tr><td>${escHtml(r.name)}</td><td style="text-align:right;">${r.from_payroll ? this._money(r.from_payroll) : '<span style="color:#999;">No match</span>'}</td>
+                        <td><input id="saNp${i}" type="number" min="0" step="1000" value="${r.net_pay || ''}" style="width:150px;padding:6px;border:1px solid #ccc;border-radius:6px;"></td>
+                        <td><button class="action-btn view" onclick="app._saSaveNet(${i})">Save</button></td></tr>`).join('')}</tbody></table></div>`;
+            },
+            async _saSaveNet(i) {
+                const name = (this._saNetRows[i] || {}).name;
+                const v = Number(document.getElementById('saNp' + i).value || 0);
+                const { error } = await supabaseClient.rpc('salary_advance_set_netpay', { p_name: name, p_net: v || null });
+                if (error) { alert(error.message); return; }
+                const b = document.getElementById('saNp' + i); b.style.borderColor = '#16A34A';
+            },
+            printSalaryAdvance() {
+                const a = this._saCur; if (!a) return;
+                const sigs = a.signatures || [], sig = ctx => [...sigs].reverse().find(s => s.ctx === ctx);
+                const line = (label, s, name, at) => `<tr><td style="width:34%;">${label}</td><td>${s && s.img ? `<img src="${s.img}" style="height:34px;">` : ''} ${escHtml(name || '')}</td><td style="width:22%;">${at ? new Date(at).toLocaleDateString('en-GB') : (s ? new Date(s.at).toLocaleDateString('en-GB') : '')}</td></tr>`;
+                const box = on => on ? '☑' : '☐';
+                const w = window.open('', '_blank'); if (!w) { alert('Allow pop-ups to print.'); return; }
+                w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escHtml(a.ref)}</title><style>body{font-family:Arial,sans-serif;font-size:12px;margin:24px;color:#111}h1{color:#285B3C;font-size:16px;margin:0 0 4px}h2{color:#285B3C;font-size:14px;margin:22px 0 8px;border-bottom:2px solid #285B3C;padding-bottom:4px}table{border-collapse:collapse;width:100%}td{border:1px solid #ccc;padding:6px 8px;vertical-align:middle}.k{width:34%;background:#F1F8E9;font-weight:bold}</style></head><body>
+                    <h1>RAHAMA Girl Child and Women Empowerment Initiative</h1><div>Salary Advancement Policy · ${escHtml(a.ref)}</div>
+                    <h2>APPENDIX A – SALARY ADVANCE REQUEST FORM</h2><table>
+                    <tr><td class="k">Full Name</td><td>${escHtml(a.staff_name)}</td></tr><tr><td class="k">Staff ID / Department</td><td>${escHtml(a.department || '')}</td></tr>
+                    <tr><td class="k">Date of Request</td><td>${new Date(a.created_at).toLocaleDateString('en-GB')}</td></tr>
+                    <tr><td class="k">Category</td><td>${box(a.category === 'emergency')} Emergency &nbsp; ${box(a.category === 'planned')} Planned &nbsp; ${box(a.category === 'exceptional')} Exceptional</td></tr>
+                    <tr><td class="k">Amount Requested</td><td>${this._money(a.amount)}</td></tr><tr><td class="k">Reason</td><td>${escHtml(a.reason)}</td></tr>
+                    <tr><td class="k">Proposed Repayment Period (months)</td><td>${a.months}</td></tr><tr><td class="k">Preferred Start Month for Deduction</td><td>${escHtml(this._saMonth(a.start_month))}</td></tr>
+                    ${a.project_code ? `<tr><td class="k">Charged to</td><td>${escHtml(a.project_code + ' · ' + (a.budget_line || '') + ' ' + (a.line_name || ''))}</td></tr>` : ''}</table>
+                    <p>Declaration: I confirm the information is true and I agree to repayment via salary deduction per this Policy.</p>
+                    <table>${line('Signature (Staff)', sig('sa_request'), a.staff_name, a.created_at)}${line('Budget Owner', a.bo_by ? sig('sa_bo') : null, a.bo_by, a.bo_at)}
+                    ${line('HR / Finance Recommendation', a.fin_review_by ? sig('sa_review') : null, a.fin_review_by, a.fin_review_at)}
+                    ${line(`ED Approval: ${box(!!a.ed_by)} Approved ${box(a.status === 'declined')} Declined`, a.ed_by ? sig('sa_ed') : null, a.ed_by, a.ed_at)}
+                    ${line('Finance: approved and paid', a.paid_by ? sig('sa_pay') : null, a.paid_by, a.paid_at)}</table>
+                    <h2>APPENDIX B – SALARY ADVANCE &amp; DEDUCTION AGREEMENT</h2><p style="line-height:1.7">${this._saAgreementText(a)}</p>
+                    <table>${line('Staff Signature', a.agreed_at ? sig('sa_agreement') : null, a.agreed_at ? a.staff_name : '', a.agreed_at)}
+                    ${line('For the Organisation (ED / HR)', a.ed_by ? sig('sa_ed') : (a.bo_by ? sig('sa_bo') : null), a.ed_by || a.bo_by, a.ed_at || a.bo_at)}</table>
+                    <script>window.onload=()=>window.print()<\/script></body></html>`);
+                w.document.close();
             },
 
             // ================= PAYROLL =================
