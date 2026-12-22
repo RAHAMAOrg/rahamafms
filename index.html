@@ -4539,7 +4539,7 @@
                         <div id="retirementBreakdownPanel" class="form-group full-width" style="display:none;"></div>
                         <input type="number" name="actualSpent" id="actualSpent" style="display:none;" min="0" step="0.01" value="0">
                         <div class="form-group"><label>Amount to Return (₦)</label><input type="number" name="amountReturned" id="amountReturned" min="0" step="0.01" value="0"><span class="form-hint">Auto-filled from the breakdown above. Adjust if needed.</span></div>
-                        <div class="form-group full-width"><label>Expenditure Details <span class="required">*</span></label><textarea name="expenditureDetails" id="expenditureDetails" required placeholder="Describe how the funds were spent — line items will be appended automatically"></textarea></div>
+                        <div class="form-group full-width"><label>Note to Finance</label><textarea name="expenditureDetails" id="expenditureDetails" placeholder="Anything Finance should know, e.g. why you spent more or less than planned"></textarea><span class="form-hint">Optional. The spending table above is saved with the retirement.</span></div>
                         <div class="form-group">
                             <label>Upload Receipt <span class="required">*</span></label>
                             <div class="file-upload-area" id="retirementUploadArea" onclick="document.getElementById('retirementFile').click()"><p>📎 Click to upload receipt(s)</p><span class="form-hint">Proof of payment — PDF, JPG, PNG — Max 5MB</span></div>
@@ -4753,19 +4753,17 @@
                 if (surplus > 0.01 && amountReturned < surplus - 0.01) {
                     if (!(await uiConfirm(`⚠️ Balance Warning\n\nReference Amount: ₦${refAmount.toLocaleString()}\nAmount Spent: ₦${actualSpent.toLocaleString()}\nUnaccounted Surplus: ₦${surplus.toLocaleString()}\n\nThe "Amount to Return" field (₦${amountReturned.toLocaleString()}) does not cover the full surplus.\n\nSubmit anyway?`))) return;
                 }
-                const expTextarea = document.getElementById('expenditureDetails');
-                if (expTextarea && (!expTextarea.value || expTextarea.value.trim() === '')) {
-                    const lines = [];
-                    document.querySelectorAll('#retLineItemsBody tr').forEach(row => {
-                        const m = row.id.match(/retRow_(\d+)/);
-                        if (!m) return;
-                        const desc = document.getElementById('ret_desc_' + m[1])?.value || '';
-                        const amt  = parseFloat(document.getElementById('ret_amt_'  + m[1])?.value) || 0;
-                        const qty  = parseFloat(document.getElementById('ret_qty_'  + m[1])?.value) || 1;
-                        if (desc) lines.push(`${desc}: ₦${amt.toLocaleString()} × ${qty} = ₦${(amt * qty).toLocaleString()}`);
-                    });
-                    if (lines.length) expTextarea.value = lines.join('\n');
+                // The spending table is always saved, line by line; anything typed in the box is kept under it as a note
+                const spendLines = [];
+                for (const row of document.querySelectorAll('#retLineItemsBody tr')) {
+                    const m = row.id.match(/retRow_(\d+)/); if (!m) continue;
+                    const desc = (document.getElementById('ret_desc_' + m[1])?.value || '').trim().replace(/\s+/g, ' '), amt = parseFloat(document.getElementById('ret_amt_' + m[1])?.value) || 0, qty = parseFloat(document.getElementById('ret_qty_' + m[1])?.value) || 1;
+                    if (!(amt > 0)) { alert('"' + desc + '" has no amount. Enter the amount or remove the line.'); document.getElementById('ret_amt_' + m[1])?.focus(); return; }
+                    spendLines.push(`${spendLines.length + 1}. ${desc}: ₦${amt.toLocaleString()} × ${qty.toLocaleString()} = ₦${(amt * qty).toLocaleString()}`);
                 }
+                // a typed line ending in "= amount" gets a full stop so reports do not count it a second time
+                const typed = String(formData.get('expenditureDetails') || '').trim().split('\n').map(l => /=\s*₦?\s*[\d,]+(\.\d+)?\s*$/.test(l) ? l.trimEnd() + '.' : l).join('\n');
+                const spendText = spendLines.join('\n') + (typed ? '\nNote: ' + typed : '');
                 const file = document.getElementById('retirementFile').files[0];
                 const invoiceFile = document.getElementById('invoiceFile')?.files[0];
                 const actReportInput = document.getElementById('activityReportFile');
@@ -4796,7 +4794,7 @@
         paymentRef: paymentRef,
         actualSpent: actualSpent,
         amountReturned: parseFloat(formData.get('amountReturned')) || 0,
-        expenditureDetails: formData.get('expenditureDetails'),
+        expenditureDetails: spendText,
         receiptFileUrl: receiptFileData?.url,
         receiptFileName: receiptFileData?.fileName,
         invoiceFileUrl: invoiceFileData?.url,
@@ -5377,7 +5375,8 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     if (r.invoiceFileUrl) docs += '<button class="action-btn" onclick="app.downloadFile(\'' + r.invoiceFileUrl + '\', \'' + (r.invoiceFileName || 'invoice') + '\')" style="border-color:#7B1FA2;color:#7B1FA2;">🧾 Download Invoice</button>';
                     parts.push({ key: 'ret:' + r.refNumber,
                         t: '<b>Retirement ' + r.refNumber + '</b> · ' + escHtml(r.staffName || '') + ' · payment ' + r.paymentRef + ' · spent <b>' + money(r.actualSpent) + '</b> · returned ' + money(r.amountReturned)
-                         + (r.submittedDate ? ' · submitted ' + new Date(r.submittedDate).toLocaleDateString() : ''),
+                         + (r.submittedDate ? ' · submitted ' + new Date(r.submittedDate).toLocaleDateString() : '')
+                         + '<div style="margin-top:8px;">' + this._retSpendHtml(r) + '</div>',
                         d: docs, b: this._renderFinanceRetirementActions(r) });
                 });
                 return parts;
@@ -8820,32 +8819,38 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                         + (checks.length ? `<div style="margin-top:6px;color:#B71C1C;font-size:12px;font-weight:600;">⚠ ${checks.join('; ')}</div>` : '');
                 }).join('');
 
+                // Retirement: one summary for all payments, then each retirement in full
+                const bal = n => Math.abs(n) < 0.5 ? '<b>₦0</b>' : n > 0 ? `<b style="color:#B45309;">${money(n)} not accounted for</b>` : `<b>${money(-n)} spent above the advance</b>`;
+                const paidPays = (payments || []).filter(p => p.status === 'paid');
+                const retOf = p => retirements.filter(r => r.paymentRef === p.refNumber);
+                const needsRet = p => this._isStaffAdvance(p) || p.retirementresponsibility === 'procurement';
+                const good = retirements.filter(r => r.status !== 'rejected');
+                const retSummary = paidPays.length ? '<table><thead><tr><th>Payment</th><th>Paid to / by</th><th style="text-align:right;">Paid</th><th style="text-align:right;">Spent</th><th style="text-align:right;">Returned</th><th>Retirement</th></tr></thead><tbody>'
+                    + paidPays.map(p => {
+                        const rs = retOf(p), ok = rs.filter(r => r.status !== 'rejected'), spent = ok.reduce((t, r) => t + Number(r.actualSpent || 0), 0), back = ok.reduce((t, r) => t + Number(r.amountReturned || 0), 0);
+                        const st = ok.length ? ok.map(r => escHtml(r.refNumber) + ': ' + ({ approved: 'approved', pending: 'waiting for Finance review', reviewed: 'waiting for final approval', finance_approved: 'waiting for final approval' }[r.status] || escHtml(r.status || ''))).join('<br>')
+                            : rs.length ? '<span style="color:#B71C1C;">Rejected, not yet sent again</span>' : needsRet(p) ? '<span style="color:#B71C1C;">Not yet retired</span>' : p.payMode === 'vehicle' ? 'Vehicle charge, no retirement needed' : 'No retirement recorded';
+                        return `<tr><td>${escHtml(p.refNumber)}<div style="font-size:10px;color:#777;">${fmtD(p.paidDate)}</div></td><td>${escHtml(p.accountName || p.staffName || '—')}</td><td style="text-align:right;">${money(p.amount)}</td><td style="text-align:right;">${ok.length ? money(spent) : '—'}</td><td style="text-align:right;">${ok.length ? money(back) : '—'}</td><td>${st}</td></tr>`;
+                    }).join('')
+                    + `<tr><td colspan="2" style="text-align:right;font-weight:700;">Total</td><td style="text-align:right;font-weight:700;">${money(paidPays.reduce((t, p) => t + Number(p.amount || 0), 0))}</td><td style="text-align:right;font-weight:700;">${money(good.reduce((t, r) => t + Number(r.actualSpent || 0), 0))}</td><td style="text-align:right;font-weight:700;">${money(good.reduce((t, r) => t + Number(r.amountReturned || 0), 0))}</td><td></td></tr></tbody></table>` : '';
                 const retRows = retirements.map(r => {
-                    const linkedPay = (payments||[]).find(p => p.refNumber === r.paymentRef);
-                    const advanced  = linkedPay ? Number(linkedPay.amount||0) : null;
-                    const varianceR = advanced != null ? advanced - Number(r.actualSpent||0) : null;
-                    const docs = [r.receiptFileUrl ? `<a href="${r.receiptFileUrl}" target="_blank">📎 Receipt</a>` + this._retMoreFiles(r, 'link') : '',
-                                  r.activityReportFileUrl ? `<a href="${r.activityReportFileUrl}" target="_blank">📝 Activity report</a>` : '',
-                                  r.invoiceFileUrl ? `<a href="${r.invoiceFileUrl}" target="_blank">🧾 Invoice</a>` : ''].filter(Boolean).join(' &nbsp; ') || '—';
+                    const linkedPay = (payments || []).find(p => p.refNumber === r.paymentRef), advanced = linkedPay ? Number(linkedPay.amount || 0) : null;
+                    // Signatures: from the retirement itself, else from the signature register (only those given after it was last submitted)
+                    const reg = ctx => allDocSigs.filter(x => x.docRef === r.refNumber && x.pageContext === ctx && (!r.submittedDate || new Date(x.signedAt) >= new Date(r.submittedDate))).pop() || {};
+                    const steps = [['Reviewed by', 'retirement_reviewer', r.reviewedBy, r.reviewedAt, r.reviewSignatureData], ['Approved by', 'retirement_approver', r.financeApprovedBy, r.financeApproved, r.financeApproveSignatureData],
+                        ['Final approval', 'retirement_authorizer', r.approvedBy, r.approversignedat || r.approvedDate, r.approversignaturedata]]
+                        .map(([l, ctx, n, d, img]) => { const g = reg(ctx); return { l, n: n || g.signerName, d: d || g.signedAt, img: img || g.signatureData }; }).filter(x => x.n);
+                    const box = (l, n, d, img) => `<div style="background:#f9f9f9;border:1px solid #e0e0e0;border-radius:8px;padding:10px 14px;min-width:170px;flex:1;"><div class="lbl">${l}</div><div style="font-weight:700;font-size:13px;margin-top:3px;">${escHtml(n)}</div>${img ? `<img src="${img}" alt="Signature of ${escHtml(n)}" style="height:50px;display:block;margin-top:4px;border-bottom:1px solid #333;max-width:220px;">` : ''}<div style="font-size:10px;color:#777;margin-top:4px;">${d ? fmtD(d) : ''}</div></div>`;
                     return `<table class="rec">
-                    <tr><th colspan="4">${r.refNumber} &nbsp;·&nbsp; for payment ${r.paymentRef||'—'} &nbsp;<span style="background:${r.status==='approved'?'#E8F5E9':r.status==='rejected'?'#FFEBEE':'#FFF3E0'};color:${r.status==='approved'?'#1B5E20':r.status==='rejected'?'#B71C1C':'#E65100'};padding:1px 8px;border-radius:8px;font-size:10px;">${(r.status||'').toUpperCase()}</span></th></tr>
-                    ${kv([['Staff', escHtml(r.staffName||'—')], ['Submitted', fmtD(r.submittedDate)],
-                          ['Advanced', advanced != null ? money(advanced) : '—'], ['Spent', '<b>' + money(r.actualSpent) + '</b>'],
-                          ['Returned', money(r.amountReturned)], ['Variance', `<b style="color:${varianceR==null?'#111':varianceR>0?'#1B5E20':varianceR<0?'#B71C1C':'#777'};">${varianceR==null?'—':(varianceR>=0?'+':'-')+money(Math.abs(varianceR))}</b>`],
-                          ['Reviewed by', who(r.reviewedBy, r.reviewedAt)], ['Approved by', who(r.financeApprovedBy, r.financeApproved)],
-                          ['Authorised by', who(r.approvedBy || r.rejectedBy, r.approvedDate || r.rejectedDate)], ['Documents', docs]])}
-                    <tr><td class="k">Expenditure details</td><td colspan="3" style="white-space:pre-wrap;line-height:1.5;">${escHtml(r.expenditureDetails||'—')}</td></tr>
-                    ${r.rejectionReason ? `<tr><td class="k">Rejection reason</td><td colspan="3" style="color:#B71C1C;white-space:pre-wrap;">${escHtml(r.rejectionReason)}</td></tr>` : ''}
-                </table>`; }).join('');
-
-                // Finance signature images captured during the sequential retirement sign-off
-                const retSigBlocks = retirements.filter(r => r.approversignaturedata).map(r => `
-                    <div style="background:#f9f9f9;border:1px solid #e0e0e0;border-radius:8px;padding:12px 16px;min-width:180px;flex:1;">
-                        <div style="font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:#777;font-weight:700;">Finance Authorisation — ${r.refNumber}</div>
-                        <div style="font-weight:700;font-size:13px;margin-top:4px;">${r.approvedBy||'—'}</div>
-                        <img src="${r.approversignaturedata}" style="height:55px;display:block;margin-top:4px;border-bottom:1px solid #333;max-width:260px;">
-                        <div style="font-size:10px;color:#777;margin-top:4px;">${fmtD(r.approversignedat||r.approvedDate)}</div>
-                    </div>`).join('');
+                    <tr><th colspan="4">${r.refNumber} &nbsp;·&nbsp; for payment ${r.paymentRef||'—'} &nbsp;<span style="background:${r.status==='approved'?'#E8F5E9':r.status==='rejected'?'#FFEBEE':'#FFF3E0'};color:${r.status==='approved'?'#1B5E20':r.status==='rejected'?'#B71C1C':'#E65100'};padding:1px 8px;border-radius:8px;font-size:10px;">${escHtml((r.status||'').replace('_', ' ').toUpperCase())}</span></th></tr>
+                    ${kv([['Retired by', escHtml(r.staffName||'—')], ['Submitted', fmtD(r.submittedDate)],
+                          ['Paid', advanced != null ? money(advanced) : '—'], ['Spent', '<b>' + money(r.actualSpent) + '</b>'],
+                          ['Returned', money(r.amountReturned || 0)], ['Balance', advanced == null ? '—' : bal(advanced - Number(r.actualSpent || 0) - Number(r.amountReturned || 0))]])}
+                    <tr><td class="k">How it was spent</td><td colspan="3">${this._retSpendHtml(r, true)}</td></tr>
+                    <tr><td class="k">Documents</td><td colspan="3">${this._retDocLinks(r) || '<span style="color:#B71C1C;">No receipt or report attached</span>'}</td></tr>
+                    ${r.status === 'rejected' ? `<tr><td class="k">Rejected</td><td colspan="3" style="color:#B71C1C;white-space:pre-wrap;">${escHtml([r.rejectedBy, r.rejectedDate ? fmtD(r.rejectedDate) : ''].filter(Boolean).join(', '))}${r.rejectionReason ? ': ' + escHtml(r.rejectionReason) : ''}</td></tr>` : ''}
+                </table>
+                <div style="display:flex;gap:10px;flex-wrap:wrap;margin:8px 0 18px;page-break-inside:avoid;">${steps.length ? steps.map(x => box(x.l, x.n, x.d, x.img)).join('') : '<span style="font-size:12px;color:#777;">Finance has not signed this retirement yet.</span>'}</div>`; }).join('');
 
                 const htmlContent = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
 <title>Dossier — ${cn.refNumber}</title>
@@ -8922,9 +8927,9 @@ ${roundsHtml()}
 <h2>PAYMENT HISTORY</h2>
 ${payments.length===0?'<p style="color:#999;">No payment records.</p>':payRows}
 ${benefPays.length ? '<h2>PAYMENT BENEFICIARIES</h2>' + benefHtml : ''}
-<h2>RETIREMENT HISTORY</h2>
-${retirements.length===0?'<p style="color:#999;">No retirement records.</p>':`${retRows}
-${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#555;">Retirement Finance Signatures</div><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;">${retSigBlocks}</div>` : ''}`}
+<h2>RETIREMENT</h2>
+${retSummary}
+${retirements.length ? retRows : '<p style="color:#777;">No retirement has been submitted.</p>'}
 ${ppSection}
 <div style="margin-top:40px;border-top:1px solid #e0e0e0;padding-top:12px;font-size:11px;color:#999;">
   RAHAMA Financial Management System &mdash; Dossier for ${cn.refNumber} &mdash; Confidential
@@ -10259,6 +10264,25 @@ ${ppSection}
                 return [['Paid to vendors', this._money(t.paid)], ['Retired and approved', `<b style="color:#1B5E3A;">${this._money(t.retired)}</b>`], ['Retirement with Finance', this._money(t.fin)], ['Still to retire', `<b style="color:${t.un > 0 ? '#A61B1B' : '#1B5E3A'};">${this._money(t.un)}</b>`]];
             },
             // ───────────── Procurement: retire several payments together ─────────────
+            // Spending lines of a retirement as a table, then any other text. d = true inside a downloaded dossier
+            _retSpendHtml(r, d) {
+                const RE = /^\s*(?:\d+\.\s*)?(.+?):\s*₦\s*([\d,.]+)\s*×\s*([\d,.]+)\s*=\s*₦\s*([\d,.]+)\s*$/, num = v => parseFloat(String(v).replace(/,/g, '')) || 0, N = v => '₦' + Number(v || 0).toLocaleString(undefined, { maximumFractionDigits: 2 });
+                const rows = [], rest = []; let inNote = false;
+                String(r.expenditureDetails || '').split('\n').forEach(l => { if (/^Note:/.test(l)) inNote = true; const m = inNote ? null : l.match(RE); if (m) rows.push(m); else if (l.trim()) rest.push(l); });
+                const c = 'padding:6px 8px;border:1px solid #ddd;', R = c + 'text-align:right;white-space:nowrap;', sum = rows.reduce((t, m) => t + num(m[4]), 0);
+                const table = rows.length ? `<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12px;margin:4px 0;"><thead><tr style="background:#E8F5E9;"><th style="${c}text-align:left;">#</th><th style="${c}text-align:left;">Spent on</th><th style="${R}">Unit cost</th><th style="${R}">Qty / days</th><th style="${R}">Total</th></tr></thead><tbody>`
+                    + rows.map((m, k) => `<tr><td style="${c}">${k + 1}</td><td style="${c}overflow-wrap:anywhere;">${escHtml(m[1])}</td><td style="${R}">${N(num(m[2]))}</td><td style="${R}">${num(m[3]).toLocaleString()}</td><td style="${R}font-weight:600;">${N(num(m[4]))}</td></tr>`).join('')
+                    + `<tr><td colspan="4" style="${R}font-weight:700;">Total spent</td><td style="${R}font-weight:700;">${N(sum)}</td></tr></tbody></table></div>`
+                    + (Math.abs(sum - Number(r.actualSpent || 0)) > 1 ? `<div style="color:#B45309;font-size:12px;">These lines add up to ${N(sum)}, but the amount spent on the retirement is ${N(r.actualSpent)}.</div>` : '') : '';
+                return table + (rest.length ? `<div style="white-space:pre-wrap;line-height:1.5;font-size:12px;overflow-wrap:anywhere;">${escHtml(rest.join('\n'))}</div>` : '') || (d ? '—' : '');
+            },
+            // Every receipt, the invoice and the activity report, each with its own name
+            _retDocLinks(r) {
+                const files = this._retFilesOf(r), rec = files.length ? files : r.receiptFileUrl ? [{ url: r.receiptFileUrl, name: r.receiptFileName }] : [];
+                const a = (u, icon, label, name) => `<div style="margin:2px 0;">${icon} <a href="${escHtml(u)}" target="_blank" rel="noopener">${label}</a>${name ? ' <span style="color:#777;font-size:11px;">' + escHtml(name) + '</span>' : ''}</div>`;
+                return rec.map((f, n) => a(f.url, '📎', 'Receipt' + (rec.length > 1 ? ' ' + (n + 1) : ''), f.name)).join('')
+                    + (r.invoiceFileUrl ? a(r.invoiceFileUrl, '🧾', 'Invoice', r.invoiceFileName) : '') + (r.activityReportFileUrl ? a(r.activityReportFileUrl, '📝', 'Activity report', r.activityReportFileName) : '');
+            },
             _retFilesOf(r) { let f = r && r.receiptFiles; if (typeof f === 'string') { try { f = JSON.parse(f); } catch (e) { f = null; } } return Array.isArray(f) ? f.filter(x => x && x.url) : []; },
             // Receipts after the first one (the first has its own button everywhere)
             _retMoreFiles(r, mode) {
