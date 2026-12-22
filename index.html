@@ -262,7 +262,7 @@
         .tracking-amount { font-weight: 700; color: var(--text); }
     
         /* ── Signature Pad Modal ── */
-        .sig-modal-overlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:10000; align-items:center; justify-content:center; }
+        .sig-modal-overlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:21000; align-items:center; justify-content:center; }
         .sig-modal-overlay.open { display:flex; }
         .sig-modal { background:#fff; border-radius:16px; padding:32px; max-width:560px; width:96%; box-shadow:0 20px 60px rgba(0,0,0,.25); }
         .sig-modal h3 { font-family:'Plus Jakarta Sans', sans-serif; font-size:18px; margin-bottom:6px; color:var(--text); }
@@ -1319,9 +1319,11 @@
                                 else if (item.expenditureDetails) retirements.push(item);
                             });
                         });
-                        this.data.conceptNotes = conceptNotes;
-                        this.data.payments = payments;
-                        this.data.retirements = retirements;
+                        // A person's own record that is also waiting in a shared queue comes back from both reads: keep it once
+                        const once = rows => { const m = new Map(); rows.forEach(r => { if (!m.has(r.refNumber)) m.set(r.refNumber, r); }); return [...m.values()]; };
+                        this.data.conceptNotes = once(conceptNotes);
+                        this.data.payments = once(payments);
+                        this.data.retirements = once(retirements);
                     }
                     if (['budgetOwner','ed','finance','finance_manager','GrantsCompliance'].includes(this.getUserRole())) {
                         // The full history (for reports) loads at most every 10 minutes. On the
@@ -1440,15 +1442,29 @@
             _financeStageForCurrentStatus(status) { return { pending: 'reviewer', reviewed: 'authorizer', finance_approved: 'authorizer' }[status] || null; },
             _financeOfficersForStage(stage) { return Object.entries(this.data.financeStages).filter(([, s]) => s === stage).map(([n]) => n); },
             _financeOfficerForStage(stage) { return this._financeOfficersForStage(stage).join(' or ') || null; },
-            _canActOnFinanceStage(stage) { return this.getFinanceStage(this.currentUser) === stage; },
+            // Two different people on every payment and retirement, and never your own.
+            // The reviewer's own request is reviewed by one final approver and approved by the other.
+            _canActOnFinanceStage(stage, rec) {
+                const me = this.currentUser, mine = this.getFinanceStage(me);
+                if (!rec) return mine === stage;
+                if (rec.staffName === me) return false;
+                if (stage === 'reviewer' && this.getFinanceStage(rec.staffName) === 'reviewer') return mine === 'authorizer';
+                if (stage === 'authorizer' && [rec.reviewedBy, rec.financeApprovedBy].includes(me)) return false;
+                return mine === stage;
+            },
+            _financeWaitFor(stage, rec) {
+                const names = this._financeOfficersForStage(stage === 'reviewer' && rec && this.getFinanceStage(rec.staffName) === 'reviewer' ? 'authorizer' : stage)
+                    .filter(n => !rec || (n !== rec.staffName && !(stage === 'authorizer' && [rec.reviewedBy, rec.financeApprovedBy].includes(n))));
+                return names.join(' or ') || this._financeOfficerForStage(stage);
+            },
             _financeStatusLabel(status) {
                 return { procurement_review: 'With Procurement Lead', pending: 'Awaiting Review', reviewed: 'Awaiting final approval', finance_approved: 'Awaiting final approval', paid: 'Paid', approved: 'Approved', rejected: 'Rejected' }[status] || status;
             },
             _renderFinancePaymentActions(p) {
                 const stage = this._financeStageForCurrentStatus(p.status);
                 if (!stage) return `<span style="font-size:12px;color:var(--text-muted);">${this._financeStatusLabel(p.status)}</span>`;
-                const officer = this._financeOfficerForStage(stage);
-                const iCanAct = this._canActOnFinanceStage(stage);
+                const officer = this._financeWaitFor(stage, p);
+                const iCanAct = this._canActOnFinanceStage(stage, p);
                 const badge = `<div style="font-size:11px;font-weight:600;color:${iCanAct ? '#047857' : '#9CA3AF'};margin-bottom:6px;">Stage: ${this._financeStatusLabel(p.status)}${!iCanAct ? ` (awaiting ${officer})` : ''}</div>`;
                 if (!iCanAct) return badge;
                 return badge +
@@ -1458,8 +1474,8 @@
             _renderFinanceRetirementActions(r) {
                 const stage = this._financeStageForCurrentStatus(r.status);
                 if (!stage) return `<span style="font-size:12px;color:var(--text-muted);">${this._financeStatusLabel(r.status)}</span>`;
-                const officer = this._financeOfficerForStage(stage);
-                const iCanAct = this._canActOnFinanceStage(stage);
+                const officer = this._financeWaitFor(stage, r);
+                const iCanAct = this._canActOnFinanceStage(stage, r);
                 const badge = `<div style="font-size:11px;font-weight:600;color:${iCanAct ? '#047857' : '#9CA3AF'};margin-bottom:6px;">Stage: ${this._financeStatusLabel(r.status)}${!iCanAct ? ` (awaiting ${officer})` : ''}</div>`;
                 if (!iCanAct) return badge;
                 const grp = this._retGroup(r);
@@ -1472,8 +1488,8 @@
                 if (!payment) return;
                 const stage = this._financeStageForCurrentStatus(payment.status);
                 if (!stage) { alert('This payment is not currently awaiting a finance action.'); return; }
-                if (!this._canActOnFinanceStage(stage)) {
-                    alert(`Only ${this._financeOfficerForStage(stage)} (Finance ${stage}) can ${this._financeStageLabel(stage).toLowerCase()} this payment.`);
+                if (!this._canActOnFinanceStage(stage, payment)) {
+                    alert(`Only ${this._financeWaitFor(stage, payment)} can sign this payment now. Nobody signs their own, or signs twice.`);
                     return;
                 }
                 if (payment.payMode === 'vendors' && payment.paymentMethod !== 'card_online' && payment.conceptNoteRef) {
@@ -1578,8 +1594,8 @@
                 if (!retirement) return;
                 const stage = this._financeStageForCurrentStatus(retirement.status);
                 if (!stage) { alert('This retirement is not currently awaiting a finance action.'); return; }
-                if (!this._canActOnFinanceStage(stage)) {
-                    alert(`Only ${this._financeOfficerForStage(stage)} (Finance ${stage}) can ${this._financeStageLabel(stage).toLowerCase()} this retirement.`);
+                if (!this._canActOnFinanceStage(stage, retirement)) {
+                    alert(`Only ${this._financeWaitFor(stage, retirement)} can sign this retirement now. Nobody signs their own, or signs twice.`);
                     return;
                 }
                 const sigData = await this._showSignaturePad(
@@ -5178,7 +5194,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 const auth = myStage === 'authorizer';
                 const money = n => '₦' + Number(n || 0).toLocaleString();
                 const pays = (this.data.payments || []).filter(p => p.conceptNoteRef === cn.refNumber);
-                pays.filter(p => this._financeStageForCurrentStatus(p.status) === myStage).forEach(p => {
+                pays.filter(p => this._financeStageForCurrentStatus(p.status) && this._canActOnFinanceStage(this._financeStageForCurrentStatus(p.status), p)).forEach(p => {
                     let docs = '';
                     if (Number(p.beneficiaryCount) > 0 && auth && p.status === 'finance_approved')
                         docs += '<button class="action-btn" onclick="app.viewPaymentBeneficiaries(\'' + p.refNumber + '\')">👥 Beneficiaries (' + p.beneficiaryCount + ')</button>';
@@ -5193,7 +5209,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                         d: docs, b: this._renderFinancePaymentActions(p) });
                 });
                 const payRefs = pays.map(p => p.refNumber);
-                (this.data.retirements || []).filter(r => payRefs.includes(r.paymentRef) && this._financeStageForCurrentStatus(r.status) === myStage).forEach(r => {
+                (this.data.retirements || []).filter(r => payRefs.includes(r.paymentRef) && this._financeStageForCurrentStatus(r.status) && this._canActOnFinanceStage(this._financeStageForCurrentStatus(r.status), r)).forEach(r => {
                     let docs = '';
                     if (r.receiptFileUrl) docs += '<button class="action-btn" onclick="app.downloadFile(\'' + r.receiptFileUrl + '\', \'' + (r.receiptFileName || 'receipt') + '\')" style="border-color:var(--primary);color:var(--primary);">📎 Download Receipt</button>';
                     docs += this._retMoreFiles(r, 'act');
@@ -5290,8 +5306,8 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 const [kind, ref] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
                 const myStage = this.getFinanceStage(this.currentUser);
                 if (kind === 'cn') { const c = (this.data.conceptNotes || []).find(x => x.refNumber === ref); return !!(c && this._cnDecisionParts(c).length); }
-                if (kind === 'pay') { const p = (this.data.payments || []).find(x => x.refNumber === ref); return !!(p && myStage && this._financeStageForCurrentStatus(p.status) === myStage); }
-                if (kind === 'ret') { const r = (this.data.retirements || []).find(x => x.refNumber === ref); return !!(r && myStage && this._financeStageForCurrentStatus(r.status) === myStage); }
+                if (kind === 'pay') { const p = (this.data.payments || []).find(x => x.refNumber === ref); return !!(p && myStage && this._financeStageForCurrentStatus(p.status) && this._canActOnFinanceStage(this._financeStageForCurrentStatus(p.status), p)); }
+                if (kind === 'ret') { const r = (this.data.retirements || []).find(x => x.refNumber === ref); return !!(r && myStage && this._financeStageForCurrentStatus(r.status) && this._canActOnFinanceStage(this._financeStageForCurrentStatus(r.status), r)); }
                 return false;
             },
             _cnRefForKey(key) {
@@ -10178,7 +10194,7 @@ ${ppSection}
             async openRetirementGroup(batch, refNumber) {
                 const first = this.data.retirements.find(r => r.refNumber === refNumber), list = first ? this._retGroup(first) : []; if (!list.length) return;
                 const stage = this._financeStageForCurrentStatus(first.status);
-                if (!this._canActOnFinanceStage(stage)) { alert('This group is not waiting for you.'); return; }
+                if (!this._canActOnFinanceStage(stage, first)) { alert('This group is not waiting for you.'); return; }
                 const link = (u, t) => u ? `<a href="${escHtml(u)}" target="_blank">${t}</a>` : '';
                 const files = this._retFilesOf(first);
                 this._fleetModal('retGrpOv', `Retired together: ${list.length} payments`, `
@@ -12626,6 +12642,7 @@ ${ppSection}
                         document.body.appendChild(overlay);
                     }
 
+                    document.body.appendChild(overlay);   // always the top layer, above any form that is open
                     document.getElementById('sigModalTitle').textContent = title;
                     document.getElementById('sigModalDeclaration').textContent = declaration;
                     overlay.classList.add('open');
