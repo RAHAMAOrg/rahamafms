@@ -1460,8 +1460,9 @@
                 const iCanAct = this._canActOnFinanceStage(stage);
                 const badge = `<div style="font-size:11px;font-weight:600;color:${iCanAct ? '#047857' : '#9CA3AF'};margin-bottom:6px;">Stage: ${this._financeStatusLabel(r.status)}${!iCanAct ? ` (awaiting ${officer})` : ''}</div>`;
                 if (!iCanAct) return badge;
-                return badge +
-                    `<button class="action-btn approve" onclick="app.advanceRetirementStage('${r.refNumber}')">✓ ${this._financeStageLabel(stage)}</button>` +
+                const grp = this._retGroup(r);
+                return badge + (grp.length > 1 ? `<button class="action-btn approve" onclick="app.openRetirementGroup('${r.batchRef}','${r.refNumber}')">✓ ${stage === 'authorizer' ? 'Approve' : 'Review'} all ${grp.length} together</button>` : '') +
+                    `<button class="action-btn approve" onclick="app.advanceRetirementStage('${r.refNumber}')">✓ ${stage === 'authorizer' ? 'Approve' : this._financeStageLabel(stage)}</button>` +
                     `<button class="action-btn reject" onclick="app.rejectRetirement('${r.refNumber}')">✗ Reject</button>`;
             },
             async advancePaymentStage(refNumber) {
@@ -2432,7 +2433,7 @@
                 const ac = document.getElementById('acPending'); if (ac) ac.textContent = total ? `${total} waiting for you` : 'Nothing waiting for you';
                 const SUB = { 'Concept notes to approve': 'Waiting for your approval', 'PO costs above the approved amount': 'Needs your decision', 'Retirements to review': 'Submitted, not yet reviewed',
                     'Payments with Finance (review, final approval)': 'Review, approve or authorise', 'Vehicle requests and trips': 'Requests and trip records', 'Store requests': 'Items requested from the store',
-                    'Concept notes returned to you': 'Correct and resubmit', 'Retirements overdue': 'More than 5 days since payment', 'Advances to retire': 'Submit your receipts', 'Procurement plans to sign': 'Waiting for your signature', 'Procurement plans sent back to you': 'Correct and resend', 'Retirements sent back to you': 'Correct and resubmit', 'Notifications': 'Tap to see them' };
+                    'Concept notes returned to you': 'Correct and resubmit', 'Retirements overdue': 'More than 5 days since payment', 'Advances to retire': 'Submit your receipts', 'Procurement plans to sign': 'Waiting for your signature', 'Procurement plans sent back to you': 'Correct and resend', 'Retirements sent back to you': 'Correct and resubmit', 'Notifications': 'Tap to see them', 'Purchases that need your reason': 'Say why each is needed and who will use it' };
                 const ICN = l => /notif/i.test(l) ? 'inbox' : /retire/i.test(l) ? 'retirement' : /payment/i.test(l) ? 'payment' : /vehicle/i.test(l) ? 'fleet' : /store/i.test(l) ? 'store' : /plan/i.test(l) ? 'procPlans' : /PO/.test(l) ? 'exceptions' : 'conceptNote';
                 const live = rows.filter(r => Number(r[1]) > 0);
                 const setQc = () => { const qc = document.getElementById('dashQueueCount'); if (qc) qc.textContent = total ? total + (total > 1 ? ' items' : ' item') : ''; }; setQc(); setTimeout(setQc, 0);
@@ -2442,12 +2443,15 @@
             async _dashQueueAsync(rows) {
                 const role = this.getUserRole(), me = this.currentUser;
                 const safe = p => p.then(r => (r && !r.error && Array.isArray(r.data)) ? r.data : [], () => []);
+                const needP = safe(supabaseClient.rpc('pp_need_mine'));
                 const [plans, fleet, store, gaps] = await Promise.all([
                     this._ppRoles().includes(role) ? safe(supabaseClient.from('procurement_plans').select('ref,status,created_by')) : [],
                     safe(supabaseClient.from('fleet_requests').select('ref,status,approver,excess_approver,requested_by').in('status', ['pending', 'security_review', 'approved', 'returned', 'excess_review', 'completed'])),
                     safe(supabaseClient.from('store_requests').select('ref,status,approver,requested_by').in('status', ['pending', 'approved', 'released'])),
                     ['procurement', 'budgetOwner', 'ed'].includes(role) ? safe(supabaseClient.from('fleet_gaps').select('id,status,approver').in('status', ['open', 'explained', 'rejected'])) : []]);
                 const extra = [];
+                const needN = (await needP).filter(i => !i.need_by).length;
+                if (needN) extra.push(['Purchases that need your reason', needN, 'app.openMyPlanNeeds()', 'procPlans']);
                 if (this._ppRoles().includes(role)) extra.push([role === 'procurement' ? 'Procurement plans sent back to you' : 'Procurement plans to sign', plans.filter(p => this._ppWaitsForMe(p) || (role === 'procurement' && p.status === 'returned')).length, "app.showView('procPlans')"]);
                 const fl = fleet.filter(r => this._frWaitsForMe(r)).length + gaps.filter(g => (role === 'procurement' && ['open', 'rejected'].includes(g.status)) || (g.status === 'explained' && g.approver === role)).length;
                 if (fl || ['procurement', 'budgetOwner'].includes(role)) extra.push(['Vehicle requests and trips', fl, "app.showView('fleet')"]);
@@ -4223,9 +4227,13 @@
                     if (rejected) rejectedRetirementMap[p.refNumber] = rejected;
                 });
                 this._rejectedRetirementMap = rejectedRetirementMap;
+                // Procurement: vendor payments are retired together on their own screen; the form below stays for the officer's own advances
+                const groupPays = userRole === 'procurement' ? paidPayments.filter(p => p.retirementresponsibility === 'procurement') : [];
+                const groupHtml = groupPays.length ? await this._groupRetHtml(groupPays) : '';
+                if (groupPays.length) { const own = paidPayments.filter(p => !groupPays.includes(p)); paidPayments.length = 0; paidPayments.push(...own); if (!own.length) { content.innerHTML = groupHtml; return; } }
                 
-                content.innerHTML = `
-                    <div class="header"><h2>Submit Retirement</h2><p>${userRole === 'procurement' ? 'Retire procured activities' : 'Retire advance payments (available 5 days after payment)'}</p></div>
+                content.innerHTML = groupHtml + `
+                    <div class="header"><h2>Submit Retirement</h2><p>${groupPays.length ? 'Your own advances' : userRole === 'procurement' ? 'Retire procured activities' : 'Retire advance payments (available 5 days after payment)'}</p></div>
                     ${Object.keys(rejectedRetirementMap).length > 0 ? `<div class="alert-badge danger" style="display:block; margin-bottom:16px;">⚠️ One or more of your previous retirements were <strong>rejected by Finance</strong>. Please review the rejection reason shown below and resubmit.</div>` : ''}
                     ${paidPayments.length === 0 ? `<div class="empty-state"><h3>No payments to retire</h3><p>${userRole === 'procurement' ? "You don't have any procured activities that need retirement." : "You don't have any paid advances ready for retirement."}</p></div>` : `
                     <form class="form-grid two-col" onsubmit="app.submitRetirement(event)">
@@ -4857,7 +4865,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     ${securityQueue.length > 0 ? `<h3 style="margin-bottom: 16px; font-family: 'Plus Jakarta Sans', sans-serif;">🛡️ Travel Awaiting Security Clearance (${securityQueue.length})</h3><div class="table-container" style="margin-bottom: 32px;"><table><thead><tr><th>Ref</th><th>Staff</th><th>Activity</th><th>Destination</th><th>Dates</th><th>Travellers</th><th>Actions</th></tr></thead><tbody>${securityQueue.map(cn => { let t={}; try { if (cn.travelDetailsJson) t = JSON.parse(cn.travelDetailsJson); } catch(e){} return `<tr><td>${cn.refNumber}</td><td>${cn.staffName}</td><td>${escHtml(cn.activityTitle)}</td><td>${escHtml(t.destination||'—')}</td><td style="font-size:12px;">${t.departDate||'—'} → ${t.returnDate||'—'}</td><td style="text-align:center;">${t.travellers||'—'}</td><td><button class="action-btn approve" onclick="app.showSecurityReview('${cn.refNumber}')" style="min-width:150px;">🛡️ Review &amp; Clear</button></td></tr>`; }).join('')}</tbody></table></div>` : ''}
                     ${pendingConceptNotes.length > 0 ? `<h3 style="margin-bottom: 16px; font-family: 'Plus Jakarta Sans', sans-serif;">Concept Notes (${pendingConceptNotes.length})</h3><div class="table-container" style="margin-bottom: 32px;"><table><thead><tr><th>Ref</th><th>Staff</th><th>Activity</th><th>Project</th><th>Amount</th><th>Submitted</th><th>Actions</th></tr></thead><tbody>${pendingConceptNotes.map(cn => `<tr><td>${cn.refNumber}</td><td>${cn.staffName}</td><td>${escHtml(cn.activityTitle)}${cn.referredReason && cn.currentApprover !== 'procurement' ? '<div style="margin-top:6px;background:#FFF3E0;border:1px solid #FFB74D;border-radius:6px;padding:6px 8px;font-size:11px;color:#E65100;"><b>Referred back by Procurement</b> (' + escHtml(cn.referredBy || '') + '): ' + escHtml(cn.referredReason) + '</div>' : ''}${cn.returnCount && cn.currentApprover !== 'procurement' ? '<div style="margin-top:6px;background:#EFF6FF;border:1px solid #93C5FD;border-radius:6px;padding:6px 8px;font-size:11px;color:#1E40AF;"><b>Corrected and resubmitted' + (cn.returnCount > 1 ? ' (' + cn.returnCount + 'x)' : '') + '</b> ' + (cn.returnedBy === cn.staffName ? 'after ' + escHtml(cn.staffName) + ' took it back to edit' : 'after ' + escHtml(cn.returnedBy || 'Procurement') + ' sent it back' + (cn.returnReason ? ': "' + escHtml(cn.returnReason) + '"' : '')) + '. <a href="#" onclick="app.viewConceptNoteDetails(\'' + cn.refNumber + '\');return false;" style="color:#1E40AF;font-weight:700;">See what changed ›</a></div>' : ''}</td><td>${cn.projectCode}</td><td>₦${cn.estimatedCost.toLocaleString()}</td><td>${new Date(cn.submittedDate).toLocaleDateString()}</td><td><button class="action-btn" onclick="app.viewConceptNoteDetails('${cn.refNumber}')" style="min-width:120px;margin-bottom:8px;border-color:var(--primary);color:var(--primary);">📄 View Details</button><br>${role === 'budgetOwner' && cn.staffName !== this.currentUser ? `${app._renderBOApproveButtons(cn)}` : role === 'ed' ? `<button class="action-btn approve" onclick="app.approveConceptNote('${cn.refNumber}', 'ed_approve')">✓ ${cn.boPreApprovedAt ? 'Counter-Sign & Approve' : 'Approve'}${cn.requiresProcurement === 'yes' ? ' → Procurement' : ''}</button>${cn.boPreApprovedAt ? `<div style="font-size:11px;color:#059669;margin-top:4px;">✓ BO pre-approved on ${new Date(cn.boPreApprovedAt).toLocaleDateString('en-NG')}</div>` : ''}` : role === 'procurement' ? app._renderProcurementActions(cn) + app._procReturnButtons(cn) : ''}${role !== 'procurement' ? '<button class="action-btn reject" onclick="app.rejectConceptNote(\'' + cn.refNumber + '\')">✗ Reject</button>' : ''}${['budgetOwner', 'ed'].includes(role) && cn.status === 'pending' && cn.currentApprover === role && cn.staffName !== this.currentUser ? '<button class="action-btn" onclick="app.approverReturnCN(\'' + cn.refNumber + '\')" style="border-color:#B45309;color:#B45309;">↩ Send back for correction</button>' : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}
                     ${pendingPayments.length > 0 ? `<h3 style="margin-bottom: 16px; font-family: 'Plus Jakarta Sans', sans-serif;">Payment Requests (${pendingPayments.length})</h3><div class="table-container" style="margin-bottom: 32px;"><table><thead><tr><th>Ref</th><th>Staff</th><th>Amount</th><th>Type</th><th>Justification</th><th>Requested</th><th>Actions</th></tr></thead><tbody>${pendingPayments.map(p => `<tr><td>${p.refNumber}</td><td>${p.staffName}</td><td>₦${p.amount.toLocaleString()}</td><td>${p.paymentMethod}</td><td style="max-width:260px;white-space:pre-wrap;font-size:12px;line-height:1.5;">${p.justification ? escHtml(p.justification) : '<span style="color:var(--text-muted);">— none given</span>'}</td><td>${new Date(p.requestDate).toLocaleDateString()}</td><td><button class="action-btn" onclick="app.viewConceptNoteDetails('${p.conceptNoteRef}')" style="min-width:150px;margin-bottom:8px;border-color:var(--primary);color:var(--primary);">📄 View Concept Note</button><br>${Number(p.beneficiaryCount) > 0 ? ((p.status === 'finance_approved' && app.getFinanceStage(app.currentUser) === 'authorizer') ? `<button class="action-btn" onclick="app.viewPaymentBeneficiaries('${p.refNumber}')">👥 Beneficiaries (${p.beneficiaryCount})</button><br>` : `<span style="font-size:11px;color:var(--text-muted);">🔒 ${p.beneficiaryCount} beneficiaries: authorizer only</span><br>`) : ''}${p.beneficiaryFileUrl ? ((p.status === 'finance_approved' && app.getFinanceStage(app.currentUser) === 'authorizer') ? `<button class="action-btn" onclick="app.downloadFile('${p.beneficiaryFileUrl}', '${p.beneficiaryFileName}')">📎 Download Beneficiaries</button><br>` : `<span style="font-size:11px;color:var(--text-muted);">🔒 Beneficiary list: authorizer only</span><br>`) : ''}${(() => { const lc = app.data.conceptNotes.find(c => c.refNumber === p.conceptNoteRef); return lc && lc.procurementInvoiceUrl ? `<button class="action-btn" onclick="app.downloadFile('${lc.procurementInvoiceUrl}','${lc.procurementInvoiceName||'invoice'}')" style="border-color:#0D47A1;color:#0D47A1;">🧾 Procurement Invoice</button><br>` : ''; })()}${app._renderFinancePaymentActions(p)}</td></tr>`).join('')}</tbody></table></div>` : ''}
-                    ${pendingRetirements.length > 0 ? `<h3 style="margin-bottom: 16px; font-family: 'Plus Jakarta Sans', sans-serif;">Retirement Submissions (${pendingRetirements.length})</h3><div class="table-container"><table><thead><tr><th>Ref</th><th>Staff</th><th>Payment Ref</th><th>Spent</th><th>Returned</th><th>Submitted</th><th>Actions</th></tr></thead><tbody>${pendingRetirements.map(r => `<tr><td>${r.refNumber}</td><td>${r.staffName}</td><td>${r.paymentRef}</td><td>₦${r.actualSpent.toLocaleString()}</td><td>₦${r.amountReturned.toLocaleString()}</td><td>${new Date(r.submittedDate).toLocaleDateString()}</td><td>${r.receiptFileUrl ? `<button class="action-btn" onclick="app.downloadFile('${r.receiptFileUrl}', '${r.receiptFileName}')" style="min-width:150px;margin-bottom:8px;border-color:var(--primary);color:var(--primary);">📎 Download Receipt</button><br>` : ''}${r.invoiceFileUrl ? `<button class="action-btn" onclick="app.downloadFile('${r.invoiceFileUrl}', '${r.invoiceFileName}')" style="min-width:150px;margin-bottom:8px;border-color:#7B1FA2;color:#7B1FA2;">🧾 Download Invoice</button><br>` : ''}${r.activityReportFileUrl ? `<button class="action-btn" onclick="app.downloadFile('${r.activityReportFileUrl}', '${escHtml(r.activityReportFileName || 'activity-report')}')" style="min-width:150px;margin-bottom:8px;border-color:#047857;color:#047857;">📝 Activity Report</button><br>` : ''}<button class="action-btn" onclick="app.viewConceptNoteFromPayment('${r.paymentRef}')" style="min-width:150px;margin-bottom:8px;border-color:#7B1FA2;color:#7B1FA2;">📄 View Concept Note</button><br>${app._renderFinanceRetirementActions(r)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+                    ${pendingRetirements.length > 0 ? `<h3 style="margin-bottom: 16px; font-family: 'Plus Jakarta Sans', sans-serif;">Retirement Submissions (${pendingRetirements.length})</h3><div class="table-container"><table><thead><tr><th>Ref</th><th>Staff</th><th>Payment Ref</th><th>Spent</th><th>Returned</th><th>Submitted</th><th>Actions</th></tr></thead><tbody>${pendingRetirements.map(r => `<tr><td>${r.refNumber}</td><td>${r.staffName}</td><td>${r.paymentRef}</td><td>₦${r.actualSpent.toLocaleString()}</td><td>₦${r.amountReturned.toLocaleString()}</td><td>${new Date(r.submittedDate).toLocaleDateString()}</td><td>${r.receiptFileUrl ? `<button class="action-btn" onclick="app.downloadFile('${r.receiptFileUrl}', '${r.receiptFileName}')" style="min-width:150px;margin-bottom:8px;border-color:var(--primary);color:var(--primary);">📎 Download Receipt</button><br>` : ''}${app._retMoreFiles(r, 'cell')}${r.invoiceFileUrl ? `<button class="action-btn" onclick="app.downloadFile('${r.invoiceFileUrl}', '${r.invoiceFileName}')" style="min-width:150px;margin-bottom:8px;border-color:#7B1FA2;color:#7B1FA2;">🧾 Download Invoice</button><br>` : ''}${r.activityReportFileUrl ? `<button class="action-btn" onclick="app.downloadFile('${r.activityReportFileUrl}', '${escHtml(r.activityReportFileName || 'activity-report')}')" style="min-width:150px;margin-bottom:8px;border-color:#047857;color:#047857;">📝 Activity Report</button><br>` : ''}<button class="action-btn" onclick="app.viewConceptNoteFromPayment('${r.paymentRef}')" style="min-width:150px;margin-bottom:8px;border-color:#7B1FA2;color:#7B1FA2;">📄 View Concept Note</button><br>${app._renderFinanceRetirementActions(r)}</td></tr>`).join('')}</tbody></table></div>` : ''}
                     ${historyCNs.length > 0 ? `<div style="margin-top: 48px; border-top: 2px solid var(--border); padding-top: 32px;"><h3 style="margin-bottom: 6px; font-family: 'Plus Jakarta Sans', sans-serif;">📋 History — Concept Notes I Acted On</h3><p style="color: var(--text-muted); font-size: 13px; margin-bottom: 16px;">${role === 'procurement' ? 'Concept notes you raised a PO or GRR for, returned or referred' : 'All concept notes you have previously approved, rejected, or forwarded'}</p><div class="table-container"><table><thead><tr><th>Ref</th><th>Staff</th><th>Activity</th><th>Project</th><th>Amount</th><th>Outcome</th><th>Date</th><th></th></tr></thead><tbody>${historyCNs.map(cn => { const outcome = role === 'procurement' ? (
                         cn.returnedBy === this.currentUser && !cn.poNumber ? { label: 'Returned to staff', date: cn.returnedAt, cls: 'status-rejected' }
                         : cn.referredBy === this.currentUser && !cn.poNumber ? { label: 'Referred to Budget Owner', date: cn.referredAt, cls: 'status-pending' }
@@ -5089,6 +5097,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 (this.data.retirements || []).filter(r => payRefs.includes(r.paymentRef) && this._financeStageForCurrentStatus(r.status) === myStage).forEach(r => {
                     let docs = '';
                     if (r.receiptFileUrl) docs += '<button class="action-btn" onclick="app.downloadFile(\'' + r.receiptFileUrl + '\', \'' + (r.receiptFileName || 'receipt') + '\')" style="border-color:var(--primary);color:var(--primary);">📎 Download Receipt</button>';
+                    docs += this._retMoreFiles(r, 'act');
                     if (r.activityReportFileUrl) docs += '<button class="action-btn" onclick="app.downloadFile(\'' + r.activityReportFileUrl + '\', \'' + (r.activityReportFileName || 'activity-report') + '\')" style="border-color:#047857;color:#047857;">📝 Activity Report</button>';
                     if (r.invoiceFileUrl) docs += '<button class="action-btn" onclick="app.downloadFile(\'' + r.invoiceFileUrl + '\', \'' + (r.invoiceFileName || 'invoice') + '\')" style="border-color:#7B1FA2;color:#7B1FA2;">🧾 Download Invoice</button>';
                     parts.push({ key: 'ret:' + r.refNumber,
@@ -6875,6 +6884,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
             // Procurement plan references open the plan; plan-raised notes get a banner
             async viewConceptNoteDetails(refNumber) {
                 if (String(refNumber || '').startsWith('PP-')) return this.viewProcPlan(refNumber);
+                if (String(refNumber || '').startsWith('PD-')) return this.openMyPlanNeeds();
                 if (String(refNumber || '').startsWith('VR-')) return this.viewFleetRequest(refNumber);
                 if (String(refNumber || '').startsWith('SA-')) return this.viewSalaryAdvance(refNumber);
                 if (String(refNumber || '').startsWith('SR-')) { this._storeTab = 'requests'; return this.showView('store'); }
@@ -7001,7 +7011,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                             '<label style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:var(--text-muted);margin-bottom:14px;display:block;">🧾 Retirement Documents</label>' +
                             '<div style="display:flex;flex-wrap:wrap;gap:10px;">' +
                             rets.map(function(r) {
-                                return (r.receiptFileUrl ? '<button type="button" class="btn btn-secondary" onclick="app.downloadFile(\'' + r.receiptFileUrl + '\',\'' + (r.receiptFileName || 'receipt') + '\')">📎 Receipt (' + r.refNumber + ')</button> ' : '') +
+                                return (r.receiptFileUrl ? '<button type="button" class="btn btn-secondary" onclick="app.downloadFile(\'' + r.receiptFileUrl + '\',\'' + (r.receiptFileName || 'receipt') + '\')">📎 Receipt (' + r.refNumber + ')</button> ' : '') + app._retMoreFiles(r, 'btn') +
                                        (r.activityReportFileUrl ? '<button type="button" class="btn btn-secondary" onclick="app.downloadFile(\'' + r.activityReportFileUrl + '\',\'' + (r.activityReportFileName || 'activity-report') + '\')">📝 Activity Report (' + r.refNumber + ')</button> ' : '') +
                                        (r.invoiceFileUrl ? '<button type="button" class="btn btn-secondary" onclick="app.downloadFile(\'' + r.invoiceFileUrl + '\',\'' + (r.invoiceFileName || 'invoice') + '\')">🧾 Invoice (' + r.refNumber + ')</button> ' : '');
                             }).join('') +
@@ -8167,10 +8177,12 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     ${approved && Math.abs(approved - total) > 0.5 ? `<tr><td colspan="${5 + hasCat + hasCode}" style="text-align:right;color:#555;">Approved amount on the concept note</td><td style="text-align:right;font-weight:600;">${money(approved)}</td></tr>` : ''}
                     </tbody></table>`;
             },
-            async downloadConceptNoteFile(refNumber) {
+            async downloadConceptNoteFile(refNumber, planMode) {
                 const { data: cnArr } = await supabaseClient.from('concept_notes').select('*').eq('refNumber', refNumber);
                 const cn = cnArr && cnArr[0];
                 if (!cn) { alert('Concept note not found.'); return; }
+                // Notes from a procurement plan: ask whether to show the whole plan or only this note's item
+                if (cn.procurementPlanRef && !planMode && this._ppRoles().includes(this.getUserRole())) { this._askDossierPlan(refNumber); return; }
 
                 const { data: payments = [] } = await supabaseClient.from('payments').select('*').eq('conceptNoteRef', cn.refNumber);
                 const paymentRefs = (payments || []).map(p => p.refNumber);
@@ -8216,28 +8228,9 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 const sigLabel = { procurement_po: 'Procurement signs PO', staff_po: 'Staff signs PO', budget_owner_po: 'Budget Owner / ED authorises PO', finance_sign: 'Finance confirms',
                     vendor_po_online: 'Online purchase (no vendor signature)', vendor_on_device: 'Vendor signs', vendor_remote: 'Vendor signs (link)', procurement_received: 'Procurement: goods received', staff_grr_verify: 'Staff verifies GRR' };
                 // Notes raised from a procurement plan: the plan, its items and its signatures
-                let ppSection = '';
+                let ppDetails = '', ppSection = '', ppRepeats = false;
                 if (cn.procurementPlanRef) {
-                    const fmtD = d => d ? new Date(d).toLocaleDateString('en-NG', { day:'numeric', month:'long', year:'numeric' }) : 'N/A';
-                    const money = n => '₦' + Number(n || 0).toLocaleString();
-                    try {
-                        const { data: pl } = await supabaseClient.from('procurement_plans').select('*').eq('ref', cn.procurementPlanRef).single();
-                        if (pl) {
-                            const [{ data: pits }, { data: psg }] = await Promise.all([
-                                supabaseClient.from('procurement_plan_items').select('*').eq('plan_id', pl.id).order('line_no'),
-                                supabaseClient.from('document_signatures').select('signerName,pageContext,signedAt,signatureData').eq('docRef', pl.ref).order('signedAt')]);
-                            const sigOf = (ctx, name) => [...(psg || [])].reverse().find(x => x.pageContext === ctx && (!name || x.signerName === name));
-                            const box = (label, ctx, name, at) => { const x = sigOf(ctx, name); return `<div style="border:1px solid #ddd;border-radius:6px;padding:8px 10px;"><div class="lbl">${label}</div>${x && x.signatureData && name ? `<img src="${x.signatureData}" style="height:48px;max-width:100%;display:block;margin:4px 0;">` : ''}<div class="val" style="font-size:12px;">${escHtml(name || '—')}</div><div style="font-size:11px;color:#777;">${at ? fmtD(at) : ''}</div></div>`; };
-                            const ccl = { programme_activity: 'Programme activity', programme_support: 'Programme support', administration: 'Administration / overhead' };
-                            ppSection = `<h2>PROCUREMENT PLAN APPROVAL</h2>
-                                <p style="font-size:12px;margin:0 0 8px;">This concept note was raised by Procurement from the approved procurement plan <b>${escHtml(pl.ref)}</b> (${escHtml(pl.title)}), ${escHtml(pl.project_code)}, ${pl.period_from ? fmtD(pl.period_from) : ''}${pl.period_to ? ' to ' + fmtD(pl.period_to) : ''}. Plan total ${money(pl.total)} · ${escHtml(ccl[pl.cost_classification] || '')}. The plan's approvals stand as this note's approvals.</p>
-                                <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:12px;">
-                                    ${box('Prepared by (Procurement)', 'pp_procurement', pl.created_by, pl.submitted_at)}${box('Budget Owner', 'pp_bo', pl.bo_by, pl.bo_at)}${box('Executive Director', 'pp_ed', pl.ed_by, pl.ed_at)}${box('Finance', 'pp_finance', pl.finance_by, pl.finance_at)}</div>
-                                <table><thead><tr><th>#</th><th>Proc. ID</th><th>Budget line</th><th>Category</th><th>Requirement</th><th>Qty</th><th>Unit cost</th><th>Total</th><th>On this note</th></tr></thead><tbody>
-                                ${(pits || []).map(i => `<tr style="${i.cn_ref === cn.refNumber ? 'background:#E8F5E9;font-weight:600;' : ''}"><td>${i.line_no}</td><td>${escHtml(i.proc_id || '')}</td><td>${escHtml(i.budget_line || '')}</td><td>${escHtml(i.category || '')}</td><td>${escHtml(i.description)}${i.specification ? '<div style="font-size:10px;font-weight:400;">Spec: ' + escHtml(i.specification) + '</div>' : ''}</td><td>${Number(i.quantity).toLocaleString()} ${escHtml(i.unit || '')}</td><td>${money(i.unit_cost)}</td><td>${money(i.total)}</td><td>${i.cn_ref === cn.refNumber ? '✓' : (i.cn_ref ? escHtml(i.cn_ref) : '')}</td></tr>`).join('')}
-                                </tbody></table>`;
-                        }
-                    } catch (e) { ppSection = ''; }
+                    try { const pp = await this._dossierPlanParts(cn, planMode || 'item', payments, retirements); if (pp) { ppDetails = pp.details; ppSection = pp.annex; ppRepeats = pp.repeats; } } catch (e) { console.warn('Plan section', e); }
                 }
                 // Vehicle request behind this note, and store items used for this activity: every signed step
                 let reqSection = '';
@@ -8552,7 +8545,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     const linkedPay = (payments||[]).find(p => p.refNumber === r.paymentRef);
                     const advanced  = linkedPay ? Number(linkedPay.amount||0) : null;
                     const varianceR = advanced != null ? advanced - Number(r.actualSpent||0) : null;
-                    const docs = [r.receiptFileUrl ? `<a href="${r.receiptFileUrl}" target="_blank">📎 Receipt</a>` : '',
+                    const docs = [r.receiptFileUrl ? `<a href="${r.receiptFileUrl}" target="_blank">📎 Receipt</a>` + this._retMoreFiles(r, 'link') : '',
                                   r.activityReportFileUrl ? `<a href="${r.activityReportFileUrl}" target="_blank">📝 Activity report</a>` : '',
                                   r.invoiceFileUrl ? `<a href="${r.invoiceFileUrl}" target="_blank">🧾 Invoice</a>` : ''].filter(Boolean).join(' &nbsp; ') || '—';
                     return `<table class="rec">
@@ -8624,12 +8617,14 @@ table.rec td.k{width:17%;color:#555;font-size:11px;font-weight:700;background:#F
 ${cn.staffSignatureData?`<div style="margin:8px 0 16px;"><div class="lbl">Staff Signature</div><img src="${cn.staffSignatureData}" style="height:60px;border-bottom:1px solid #333;display:block;margin-top:4px;max-width:260px;"><div style="font-size:11px;color:#777;margin-top:3px;">${cn.staffName}</div></div>`:''}
 <h2>ACTIVITY DETAILS</h2>
 <div style="margin-bottom:10px;"><div class="lbl">Activity Title</div><div class="val" style="font-size:15px;">${escHtml(cn.activityTitle)}</div></div>
-<div class="grid2">
+${ppDetails ? '' : `<div class="grid2">
   <div><div class="lbl">Objective</div><div style="margin-top:4px;line-height:1.6;">${escHtml(cn.objective||'—')}</div></div>
   <div><div class="lbl">Description</div><div style="margin-top:4px;line-height:1.6;">${escHtml(cn.description||'—')}</div></div>
-</div>
-${cn.budgetBreakdown ? `<div style="margin:10px 0 16px;"><div class="lbl">Budget Breakdown</div>${this._dossierBudgetTable(cn)}</div>` : ''}
+</div>`}
+${ppDetails}
+${cn.budgetBreakdown && !ppDetails ? `<div style="margin:10px 0 16px;"><div class="lbl">Budget Breakdown</div>${this._dossierBudgetTable(cn)}</div>` : ''}
 ${cn.budgetDocUrl ? `<div style="margin-bottom:16px;"><span style="background:#E3F2FD;color:#0D47A1;padding:4px 10px;border-radius:6px;font-size:12px;font-weight:600;">📎 Budget Doc: <a href="${cn.budgetDocUrl}" target="_blank">${cn.budgetDocName||'Download'}</a></span></div>` : ''}
+${ppDetails && !ppRepeats ? `<div style="margin:14px 0;"><div class="lbl">Text on the approved concept note</div><div style="font-size:12px;line-height:1.6;color:#444;white-space:pre-wrap;">${escHtml([cn.objective, cn.description].filter(Boolean).join('\n'))}</div></div>` : ''}
 <h2>APPROVAL HISTORY</h2>
 <div class="grid3">
   <div><div class="lbl">Approved By</div><div class="val">${cn.approvedBy||'—'}</div></div>
@@ -8640,7 +8635,6 @@ ${cn.budgetDocUrl ? `<div style="margin-bottom:16px;"><span style="background:#E
   <div><div class="lbl">Rejection Reason</div><div class="val" style="color:#B71C1C;">${escHtml(cn.rejectionReason||'—')}</div></div>
 </div>
 ${cn.budgetOwnerSignatureData?`<div style="margin:8px 0 16px;"><div class="lbl">${(cn.forwardedToED || (this.data.roles || {})[cn.budgetOwnerApprovedBy || cn.approvedBy] === 'ed') ? 'Executive Director Signature' : 'Budget Owner Signature'}</div><img src="${cn.budgetOwnerSignatureData}" style="height:60px;border-bottom:1px solid #333;display:block;margin-top:4px;max-width:260px;"><div style="font-size:11px;color:#777;margin-top:3px;">${cn.budgetOwnerApprovedBy||cn.approvedBy||'Approver'} &mdash; ${fmtD(cn.budgetOwnerSignedAt)}</div></div>`:''}
-${ppSection}
 ${reqSection}
 ${exceptionSection}
                 ${travelSection}
@@ -8652,6 +8646,7 @@ ${benefPays.length ? '<h2>PAYMENT BENEFICIARIES</h2>' + benefHtml : ''}
 <h2>RETIREMENT HISTORY</h2>
 ${retirements.length===0?'<p style="color:#999;">No retirement records.</p>':`${retRows}
 ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#555;">Retirement Finance Signatures</div><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;">${retSigBlocks}</div>` : ''}`}
+${ppSection}
 <div style="margin-top:40px;border-top:1px solid #e0e0e0;padding-top:12px;font-size:11px;color:#999;">
   RAHAMA Financial Management System &mdash; Dossier for ${cn.refNumber} &mdash; Confidential
 </div>
@@ -9736,7 +9731,8 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
                     supabaseClient.from('procurement_plan_items').select('*').eq('plan_id', p.id).order('line_no'),
                     supabaseClient.from('document_signatures').select('signerName,signerRole,pageContext,signedAt,signatureData').eq('docRef', ref).order('signedAt')]);
                 const its = items || [], sg = sigs || [];
-                this._ppCurrent = { plan: p, items: its };
+                this._ppCurrent = { plan: p, items: its }; this._ppViewing = true;
+                const st = await this._ppItemStatus(p.ref);
                 const role = this.getUserRole(), isProc = role === 'procurement';
                 const cnOf = r => this.data.conceptNotes.find(c => c.refNumber === r);
                 const sigFor = (ctx, name, at) => {
@@ -9747,7 +9743,8 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
                                ['Budget Owner', sigFor('pp_bo', p.bo_by, p.bo_at), !!p.bo_by],
                                ['Executive Director', sigFor('pp_ed', p.ed_by, p.ed_at), !!p.ed_by],
                                ['Finance', sigFor('pp_finance', p.finance_by, p.finance_at), !!p.finance_by]];
-                const started = its.filter(i => i.cn_ref && !['rejected', 'cancelled', 'withdrawn'].includes((cnOf(i.cn_ref) || {}).status));
+                const deadCn = i => st && st[i.id] && ['rejected', 'cancelled', 'withdrawn'].includes(st[i.id].cn_status);
+                const started = its.filter(i => i.cn_ref && !deadCn(i) && !['rejected', 'cancelled', 'withdrawn'].includes((cnOf(i.cn_ref) || {}).status));
                 const canStart = isProc && p.status === 'approved';
                 content.innerHTML = `
                     <div class="header" style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
@@ -9761,7 +9758,7 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
                     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:18px;">
                         ${[['Status', this._ppChip(p.status)], ['Project', escHtml(p.project_code)],
                            ['Period', `${p.period_from ? new Date(p.period_from).toLocaleDateString('en-NG') : '—'} to ${p.period_to ? new Date(p.period_to).toLocaleDateString('en-NG') : '—'}`],
-                           ['Plan total', `<b>${this._money(p.total)}</b>`], ['Items started', `${started.length} of ${its.length}`],
+                           ['Plan total', `<b>${this._money(p.total)}</b>`], ['Items started', `${started.length} of ${its.length}`], ...(p.status === 'approved' ? this._ppMoneyBoxes(p, st) : []),
                            ['Plan document', p.file_url ? `<a href="${escHtml(p.file_url)}" target="_blank">📎 ${escHtml(p.file_name || 'Open')}</a>` : '—']]
                           .map(([k, v]) => `<div style="background:#fff;border:1px solid var(--border);border-radius:10px;padding:10px 12px;"><div style="font-size:11px;color:#777;">${k}</div><div style="margin-top:4px;font-size:13px;">${v}</div></div>`).join('')}
                     </div>
@@ -9774,23 +9771,24 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
                                    : `<div style="font-size:13px;color:#999;margin-top:6px;">${this._ppStatus(p.status)[0] === ({ 'Budget Owner': 'With Budget Owner', 'Executive Director': 'With ED', 'Finance': 'With Finance' })[label] ? '⏳ Waiting' : 'Not yet'}</div>`}</div>`).join('')}
                     </div>
                     <h3 style="font-family:'Plus Jakarta Sans',sans-serif;margin:0 0 8px;">Items</h3>
-                    <div class="table-container"><table style="font-size:12px;"><thead><tr>${canStart ? '<th></th>' : ''}<th>#</th><th>Qtr</th><th>Procurement ID</th><th>Budget line</th><th>Requirement</th><th>Category</th><th style="text-align:right;">Qty</th><th style="text-align:right;">Unit cost</th><th style="text-align:right;">Total</th><th>Activity date</th><th>Purchase</th></tr></thead><tbody>
-                        ${its.map(i => { const cn = i.cn_ref ? cnOf(i.cn_ref) : null; const live = i.cn_ref && !(cn && ['rejected', 'cancelled', 'withdrawn'].includes(cn.status));
+                    <div class="table-container"><table style="font-size:12px;"><thead><tr>${canStart ? '<th></th>' : ''}<th>#</th><th>Qtr</th><th>Procurement ID</th><th>Budget line</th><th>Requirement</th><th style="min-width:120px;">Where it is</th>${p.status === 'approved' ? '<th style="text-align:right;">Paid / spent</th><th style="min-width:210px;">Reason and users</th>' : ''}<th>Category</th><th style="text-align:right;">Qty</th><th style="text-align:right;">Unit cost</th><th style="text-align:right;">Total</th><th>Activity date</th></tr></thead><tbody>
+                        ${its.map(i => { const cn = i.cn_ref ? cnOf(i.cn_ref) : null; const live = i.cn_ref && !deadCn(i) && !(cn && ['rejected', 'cancelled', 'withdrawn'].includes(cn.status)), sx = st && st[i.id];
                             return `<tr>${canStart ? `<td>${live ? '' : `<input type="checkbox" class="ppPick" value="${i.id}" data-total="${i.total}" onchange="app._ppPickTotal()">`}</td>` : ''}
                             <td>${i.line_no}</td><td>${escHtml(i.quarter || '')}</td><td style="white-space:nowrap;">${escHtml(i.proc_id || '')}</td><td>${escHtml(i.budget_line || '')}</td>
                             <td>${escHtml(i.description)}${[i.result_area, i.activity, i.sub_activity].some(Boolean) ? `<div style="font-size:10px;color:#777;">${escHtml([i.result_area, i.activity, i.sub_activity].filter(Boolean).join(' › '))}</div>` : ''}${i.specification ? `<div style="font-size:10px;color:#555;">Spec: ${escHtml(i.specification)}</div>` : ''}${i.recurring || i.proc_category ? `<div style="font-size:10px;color:#777;">${escHtml([i.proc_category, i.recurring].filter(Boolean).join(' · '))}</div>` : ''}</td>
-                            <td>${escHtml(i.category || '')}</td>
+                            <td>${sx ? this._ppStageChip(live ? sx : null) + '<br>' : ''}${live ? `<a href="#" onclick="app.viewConceptNoteDetails('${escHtml(i.cn_ref)}');return false;">🛒 ${escHtml(i.cn_ref)}</a>${cn ? `<div style="font-size:10px;color:#777;">${escHtml(cn.poNumber || cn.status || '')}</div>` : ''}` : sx ? '' : '<span style="color:#999;">Not started</span>'}</td>${p.status === 'approved' ? `<td style="text-align:right;">${live && sx && Number(sx.paid) ? this._money(sx.paid) + `<div style="font-size:10px;color:#777;">spent ${Number(sx.spent) ? this._money(sx.spent) : '—'}</div>` : '—'}</td>` : ''}
+                            ${p.status === 'approved' ? `<td style="font-size:11.5px;">${this._ppNeedCell(i, isProc, true, live)}</td>` : ''}<td>${escHtml(i.category || '')}</td>
                             <td style="text-align:right;">${Number(i.quantity).toLocaleString()} ${escHtml(i.unit || '')}</td><td style="text-align:right;">${this._money(i.unit_cost)}</td><td style="text-align:right;">${this._money(i.total)}</td>
-                            <td style="white-space:nowrap;font-size:11px;">${i.activity_date ? new Date(i.activity_date).toLocaleDateString('en-NG') : ''}${i.required_on_site ? `<div style="color:#777;">on site ${new Date(i.required_on_site).toLocaleDateString('en-NG')}</div>` : ''}</td>
-                            <td>${live ? `<a href="#" onclick="app.viewConceptNoteDetails('${escHtml(i.cn_ref)}');return false;">🛒 ${escHtml(i.cn_ref)}</a>${cn ? `<div style="font-size:10px;color:#777;">${escHtml(cn.poNumber ? 'PO ' + cn.poNumber : (cn.status || ''))}</div>` : ''}` : '<span style="color:#999;">Not started</span>'}</td></tr>`; }).join('')}
+                            <td style="white-space:nowrap;font-size:11px;">${i.activity_date ? new Date(i.activity_date).toLocaleDateString('en-NG') : ''}${i.required_on_site ? `<div style="color:#777;">on site ${new Date(i.required_on_site).toLocaleDateString('en-NG')}</div>` : ''}</td></tr>`; }).join('')}
                     </tbody></table></div>
                     ${canStart && started.length < its.length ? `<div style="background:#E8F5E9;border:1px solid #A5D6A7;border-radius:12px;padding:14px 16px;margin-top:14px;">
                         <div style="font-weight:700;margin-bottom:6px;">🛒 Start purchasing</div>
-                        <div style="font-size:12px;color:#33691E;margin-bottom:10px;">Tick the items to start. Each item becomes its own concept note (its own PO) in your Procurement queue, already approved through this plan, and its amount is then held against ${escHtml(p.project_code)}. Leave the date blank to use each item's activity date.</div>
+                        <div style="font-size:12px;color:#33691E;margin-bottom:10px;">Tick the items to start. Each item becomes its own concept note (its own PO) in your Procurement queue, already approved through this plan, and its amount is then held against ${escHtml(p.project_code)}. Leave the date blank to use each item's activity date. Each item needs its reason and users first.</div>
                         <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
                             <input id="ppStartTitle" placeholder="Activity title (optional)" style="flex:1;min-width:220px;padding:8px;border:1px solid #ccc;border-radius:8px;font-size:13px;">
                             <label style="font-size:12px;">Implementation date <input id="ppStartDate" type="date" style="padding:7px;border:1px solid #ccc;border-radius:8px;font-size:13px;"></label>
                             <span id="ppPickTotal" style="font-size:13px;font-weight:700;">Selected: ₦0</span>
+                            <button class="btn btn-secondary" onclick="app.assignPlanNeed()">Ask a colleague for the reason</button>
                             <button class="btn btn-primary" onclick="app.startPlanItems('${escHtml(p.ref)}')">Start purchase →</button></div></div>` : ''}
                     ${this._ppWaitsForMe(p) ? `<div style="background:#FFF8E1;border:2px solid #F59E0B;border-radius:12px;padding:16px 18px;margin-top:20px;">
                         <div style="font-weight:700;color:#92400E;margin-bottom:10px;">✍️ Your decision as ${({ budgetOwner: 'Budget Owner', ed: 'Executive Director', finance: 'Finance', finance_manager: 'Finance' })[role]}</div>
@@ -9834,6 +9832,8 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
                 if (!ids.length) { alert('Tick the items to purchase.'); return; }
                 const t = [...document.querySelectorAll('.ppPick:checked')].reduce((s, c) => s + Number(c.dataset.total || 0), 0);
                 const n = ids.length;
+                const bare = ((this._ppCurrent || {}).items || []).filter(i => ids.includes(Number(i.id)) && !i.need_by);
+                if (bare.length) { alert('These items still need the reason and users:\n\n' + bare.map(i => '• ' + i.description + (i.need_to ? ' (waiting for ' + i.need_to + ')' : '')).join('\n') + '\n\nUse "Assign" to ask a programme colleague, or "Write" to add them yourself.'); return; }
                 if (!confirm(`Start purchasing ${n} item${n > 1 ? 's' : ''} (${this._money(t)})?\n\n${n > 1 ? n + ' separate concept notes will be created, one per item,' : 'A concept note will be created'} in your Procurement queue and the amount held against the project.`)) return;
                 const title = (document.getElementById('ppStartTitle')?.value || '').trim();
                 const impl = document.getElementById('ppStartDate')?.value || null;
@@ -9875,6 +9875,282 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
                     <script>window.onload=()=>window.print()<\/script></body></html>`);
                 w.document.close();
             },
+            // ───────────── Plan item details: why it is needed and who will use it ─────────────
+            _ppLive(i, cn) { return i.cn_ref && !(cn && ['rejected', 'cancelled', 'withdrawn'].includes(cn.status)); },
+            _ppNeedCell(i, isProc, approved, live) {
+                const a = (t, f) => `<a href="#" onclick="${f};return false;" style="font-weight:700;">${t}</a>`;
+                const lk = [];
+                if (isProc && approved && !(live && i.need_by)) {
+                    lk.push(a(i.need_by ? 'Edit' : 'Write', `app.openPlanNeed(${i.id})`));
+                    lk.push(a(i.need_to && !i.need_by ? 'Reassign' : 'Assign', `app.assignPlanNeed([${i.id}])`));
+                }
+                const s = i.need_by ? `<div><b>Why:</b> ${escHtml(i.need_reason)}</div><div style="margin-top:3px;"><b>Users:</b> ${escHtml(i.need_users)}</div><div style="font-size:10px;color:#777;margin-top:3px;">${escHtml(i.need_by)}, ${new Date(i.need_at).toLocaleDateString('en-NG')}${i.need_late ? ' (added after purchase started)' : ''}</div>`
+                    : i.need_to ? `<span style="color:#92400E;">Waiting for ${escHtml(i.need_to)}</span><div style="font-size:10px;color:#777;">asked ${new Date(i.need_asked_at).toLocaleDateString('en-NG')}</div>`
+                    : '<span style="color:#B91C1C;">Not written yet</span>';
+                return s + (lk.length ? `<div style="margin-top:4px;font-size:11px;">${lk.join(' · ')}</div>` : '');
+            },
+            assignPlanNeed(ids) {
+                if (!ids) ids = [...document.querySelectorAll('.ppPick:checked')].map(c => Number(c.value));
+                if (!ids.length) { alert('Tick the items first.'); return; }
+                const its = ((this._ppCurrent || {}).items || []).filter(i => ids.includes(Number(i.id)));
+                const names = Object.keys(this.data.roles || {}).filter(n => n !== this.currentUser).sort((a, b) => a.localeCompare(b));
+                this._ppAssignIds = ids;
+                this._fleetModal('ppAssignOv', 'Ask a colleague for the reason and users', `
+                    <p style="font-size:13px;margin:0 0 10px;">They will write why ${ids.length === 1 ? 'this item is' : 'these ' + ids.length + ' items are'} needed and who will use ${ids.length === 1 ? 'it' : 'them'}. They see only the items you assign, not the whole plan.</p>
+                    <ul style="font-size:13px;margin:0 0 12px;padding-left:18px;">${its.map(i => `<li>${escHtml(i.description)}</li>`).join('')}</ul>
+                    <label for="ppAssignTo" style="font-size:13px;font-weight:600;">Programme colleague</label>
+                    <select id="ppAssignTo" style="width:100%;padding:9px;border:1px solid #ccc;border-radius:8px;font-size:13px;"><option value="">Choose a name</option>${names.map(n => `<option value="${escHtml(n)}">${escHtml(n)}</option>`).join('')}</select>`, 'app._saveAssignNeed()', 'Assign');
+            },
+            async _saveAssignNeed() {
+                const to = this._fVal('ppAssignTo'); if (!to) { alert('Choose a colleague.'); return; }
+                const { error } = await supabaseClient.rpc('pp_need_assign', { p_ids: this._ppAssignIds, p_to: to });
+                if (error) { alert('Could not assign: ' + error.message); return; }
+                document.getElementById('ppAssignOv')?.remove();
+                const ref = this._ppCurrent && this._ppCurrent.plan.ref;
+                await this._logAudit('procurement_plans', ref, 'pp_details_assigned', `${this._ppAssignIds.length} item(s) to ${to}`);
+                if (ref) await this.viewProcPlan(ref);
+                alert(`${to} has been notified.`);
+            },
+            async openPlanNeed(id) {
+                let it = ((this._ppCurrent || {}).items || []).find(i => Number(i.id) === Number(id)) || (this._ppMine || []).find(i => Number(i.id) === Number(id));
+                if (!it) { const { data } = await supabaseClient.rpc('pp_need_mine'); this._ppMine = data || []; it = this._ppMine.find(i => Number(i.id) === Number(id)); }
+                if (!it) { alert('Nothing to write here: this item is done, or it is assigned to someone else.'); return; }
+                const D = d => d ? new Date(d).toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+                const facts = [['Specification', it.specification], ['Quantity', `${Number(it.quantity).toLocaleString()} ${it.unit || ''}`], ['Activity', [it.result_area, it.activity, it.sub_activity].filter(Boolean).join(' › ')],
+                    ['Needed on site by', D(it.required_on_site)], ['Activity date', D(it.activity_date)]].filter(x => x[1]);
+                const ta = 'width:100%;padding:9px;border:1px solid #ccc;border-radius:8px;box-sizing:border-box;font-size:14px;font-family:inherit;min-height:84px;';
+                this._fleetModal('ppNeedOv', escHtml(it.description), `
+                    <div style="background:#F4F7F5;border-radius:8px;padding:10px 12px;font-size:12.5px;margin-bottom:12px;">${facts.map(([k, v]) => `<div><span style="color:#666;">${k}:</span> ${escHtml(v)}</div>`).join('')}</div>
+                    <label for="ppNeedReason" style="font-size:13px;font-weight:600;">Why is it needed?</label>
+                    <div style="font-size:12px;color:#666;margin:2px 0 5px;">Say what activity it supports and what would not happen without it. Donors read this.</div>
+                    <textarea id="ppNeedReason" style="${ta}">${escHtml(it.need_reason || '')}</textarea>
+                    <label for="ppNeedUsers" style="font-size:13px;font-weight:600;display:block;margin-top:10px;">Who will use it, and where?</label>
+                    <div style="font-size:12px;color:#666;margin:2px 0 5px;">Groups and places, with numbers if you know them. Do not name beneficiaries.</div>
+                    <textarea id="ppNeedUsers" style="${ta}">${escHtml(it.need_users || '')}</textarea>`, `app._savePlanNeed(${Number(id)})`, 'Save');
+            },
+            async _savePlanNeed(id) {
+                const { error } = await supabaseClient.rpc('pp_need_save', { p_id: id, p_reason: this._fVal('ppNeedReason'), p_users: this._fVal('ppNeedUsers') });
+                if (error) { alert(error.message); return; }
+                document.getElementById('ppNeedOv')?.remove();
+                await this._logAudit('procurement_plan_items', String(id), 'pp_details_written', 'Reason and users written');
+                if (document.getElementById('ppMineOv')) { document.getElementById('ppMineOv').remove(); await this.openMyPlanNeeds(true); }
+                else if (this._ppCurrent && this._ppCurrent.items.some(i => Number(i.id) === id) && this._ppViewing) await this.viewProcPlan(this._ppCurrent.plan.ref);
+                else if (this._ppCnOpen) await this.viewConceptNoteDetails(this._ppCnOpen);
+                else alert('Saved. Procurement has been notified.');
+            },
+            // Items a colleague was asked to describe
+            async openMyPlanNeeds(after) {
+                const { data, error } = await supabaseClient.rpc('pp_need_mine');
+                if (error) { alert('Could not load: ' + error.message); return; }
+                this._ppMine = data || []; this._ppViewing = false;
+                const open = this._ppMine.filter(i => !i.need_by), done = this._ppMine.filter(i => i.need_by);
+                if (!this._ppMine.length || (after && !open.length)) { alert(after ? 'All done. Procurement has been notified.' : 'Nothing is waiting for you.'); if (this._curView === 'dashboard') this.showView('dashboard'); return; }
+                const row = i => `<div style="display:flex;justify-content:space-between;gap:10px;align-items:center;padding:10px 0;border-top:1px solid #e5e7eb;"><div><b>${escHtml(i.description)}</b><div style="font-size:12px;color:#666;">${Number(i.quantity).toLocaleString()} ${escHtml(i.unit || '')} · ${escHtml(i.project_code)} · ${escHtml(i.plan_ref)} · asked by ${escHtml(i.asked_by || '')}</div></div><button type="button" class="action-btn approve" onclick="app.openPlanNeed(${i.id})">${i.need_by ? 'Edit' : 'Write'}</button></div>`;
+                this._fleetModal('ppMineOv', 'Purchases that need your input', `<p style="font-size:13px;margin:0 0 8px;">Write why each item is needed and who will use it. Procurement cannot start buying it until you do.</p>${open.map(row).join('')}${done.length ? `<div style="font-size:12px;font-weight:700;margin-top:14px;">Already written (you can edit until buying starts)</div>${done.map(row).join('')}` : ''}`, "document.getElementById('ppMineOv').remove()", 'Close');
+            },
+            // ───────────── Where each plan item stands ─────────────
+            async _ppItemStatus(ref) {
+                try { const { data, error } = await supabaseClient.rpc('pp_item_status', { p_ref: ref }); if (error) throw error;
+                    const m = {}; (data || []).forEach(x => { m[x.item_id] = x; }); return m; } catch (e) { return null; }
+            },
+            _ppStage(s) {
+                const G = ['#DCEFE3', '#1B5E3A'], B = ['#E1ECF9', '#1B4D8E'], A = ['#FFF1D6', '#8A5200'], R = ['#FDE3E1', '#A61B1B'], N = ['#ECEFF0', '#59636A'];
+                if (!s || !s.cn_ref || ['rejected', 'cancelled', 'withdrawn'].includes(s.cn_status)) return ['Not started', N];
+                const paid = Number(s.paid), un = Number(s.unretired);
+                if (paid > 0) {
+                    if (s.sent_back) return ['Retirement sent back', R];
+                    if (un > 0) { const d = Math.floor((Date.now() - new Date(s.first_unretired)) / 86400000); return [`Paid ${d <= 0 ? 'today' : d + ' day' + (d === 1 ? '' : 's') + ' ago'}, not retired`, d > 14 ? R : A]; }
+                    if (s.with_finance) return ['Retirement with Finance', B];
+                    if (s.in_payment) return ['Part paid', A];
+                    return ['Retired', G];
+                }
+                if (s.in_payment) return ['Payment with Finance', B];
+                if (s.grr_number) return ['Goods received', A];
+                if (s.po_number) return ['PO raised', A];
+                return ['With Procurement', N];
+            },
+            _ppStageChip(s) { const [t, c] = this._ppStage(s); return `<span style="background:${c[0]};color:${c[1]};padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;display:inline-block;">${t}</span>${s && s.cn_ref && s.items_on_note > 1 ? `<div style="font-size:10px;color:#777;margin-top:2px;">one note for ${s.items_on_note} items</div>` : ''}`; },
+            _ppMoneyBoxes(plan, st) {
+                if (!st) return [];
+                const seen = new Set(), t = { paid: 0, retired: 0, un: 0, fin: 0 };
+                Object.values(st).forEach(s => { if (!s.cn_ref || seen.has(s.cn_ref)) return; seen.add(s.cn_ref); t.paid += Number(s.paid); t.retired += Number(s.retired); t.un += Number(s.unretired); });
+                t.fin = Math.max(0, t.paid - t.retired - t.un);
+                return [['Paid to vendors', this._money(t.paid)], ['Retired and approved', `<b style="color:#1B5E3A;">${this._money(t.retired)}</b>`], ['Retirement with Finance', this._money(t.fin)], ['Still to retire', `<b style="color:${t.un > 0 ? '#A61B1B' : '#1B5E3A'};">${this._money(t.un)}</b>`]];
+            },
+            // ───────────── Procurement: retire several payments together ─────────────
+            _retFilesOf(r) { let f = r && r.receiptFiles; if (typeof f === 'string') { try { f = JSON.parse(f); } catch (e) { f = null; } } return Array.isArray(f) ? f.filter(x => x && x.url) : []; },
+            // Receipts after the first one (the first has its own button everywhere)
+            _retMoreFiles(r, mode) {
+                const q = s => String(s || 'receipt').replace(/[\\'"<>&]/g, '_');
+                return this._retFilesOf(r).slice(1).map((f, n) => mode === 'link' ? ` &nbsp; <a href="${escHtml(f.url)}" target="_blank">📎 Receipt ${n + 2}</a>`
+                    : ` <button type="button" class="${mode === 'btn' ? 'btn btn-secondary' : 'action-btn'}" onclick="app.downloadFile('${q(f.url).replace(/&amp;/g, '&')}', '${q(f.name)}')" style="border-color:var(--primary);color:var(--primary);${mode === 'cell' ? 'min-width:150px;margin-bottom:8px;' : ''}">📎 Receipt ${n + 2}</button>${mode === 'cell' ? '<br>' : ''}`).join('');
+            },
+            _retVendorsOf(p, cn) {
+                const names = [];
+                try { const s = JSON.parse(p.paymentScheduleJson || '[]'); if (Array.isArray(s)) s.forEach(x => names.push(x.vendor || x.name || x.accountName)); } catch (e) {}
+                if (!names.filter(Boolean).length && cn) { try { (JSON.parse(cn.vendorsJson || '[]') || []).forEach(v => names.push(v.name)); } catch (e) {} if (!names.filter(Boolean).length) names.push(cn.grrVendorName); }
+                const u = [...new Set(names.map(n => String(n || '').trim()).filter(Boolean))];
+                return u.length ? u.join(', ') : (p.accountName || 'Vendor not recorded');
+            },
+            async _groupRetHtml(pays) {
+                const cns = this._freshRetirementCNs || [], cnRefs = [...new Set(pays.map(p => p.conceptNoteRef).filter(Boolean))];
+                let its = [], plans = {};
+                try {
+                    const { data } = await supabaseClient.from('procurement_plan_items').select('*').in('cn_ref', cnRefs); its = data || [];
+                    if (its.length) { const { data: pl } = await supabaseClient.from('procurement_plans').select('id,ref').in('id', [...new Set(its.map(i => i.plan_id))]); (pl || []).forEach(p => { plans[p.id] = p.ref; }); }
+                } catch (e) {}
+                const groups = {}; this._gr = {}; this._grFiles = []; this._grInv = null;
+                pays.forEach(p => {
+                    const cn = cns.find(c => c.refNumber === p.conceptNoteRef) || this.data.conceptNotes.find(c => c.refNumber === p.conceptNoteRef) || {};
+                    const mine = its.filter(i => i.cn_ref === p.conceptNoteRef), v = this._retVendorsOf(p, cn);
+                    const g = this._gr[p.refNumber] = { p, cn, its: mine, vendor: v, plan: mine.length ? plans[mine[0].plan_id] || '' : (cn.procurementPlanRef || ''), rej: (this._rejectedRetirementMap || {})[p.refNumber] };
+                    (groups[v] = groups[v] || []).push(g);
+                });
+                const m = n => this._money(n), td = 'padding:8px;border-bottom:1px solid #e3e9e5;vertical-align:top;', th = 'padding:8px;text-align:left;white-space:nowrap;';
+                const row = g => { const p = g.p, d = Math.floor((Date.now() - new Date(p.paidDate)) / 86400000), planned = g.its.reduce((s, i) => s + Number(i.total), 0) || Number(g.cn.estimatedCost || 0);
+                    return `<tr><td style="${td}"><input type="checkbox" class="grPick" value="${escHtml(p.refNumber)}" onchange="app._grSum()" aria-label="Retire ${escHtml(p.refNumber)}"></td>
+                        <td style="${td}min-width:190px;"><b>${escHtml(g.its.length ? g.its.map(i => i.description).join('; ') : g.cn.activityTitle || p.conceptNoteRef || '')}</b><div style="font-size:11px;color:#6b7a71;">${g.its.length === 1 ? `${Number(g.its[0].quantity).toLocaleString()} ${escHtml(g.its[0].unit || '')}${g.its[0].budget_line ? ' · BL ' + escHtml(g.its[0].budget_line) : ''} · ` : ''}<a href="#" onclick="app.viewConceptNoteDetails('${escHtml(p.conceptNoteRef || '')}');return false;">${escHtml(p.conceptNoteRef || '')}</a></div>${g.rej ? `<div style="font-size:11px;color:#A61B1B;"><b>Sent back:</b> ${escHtml(g.rej.rejectionReason || '')}</div>` : ''}</td>
+                        <td style="${td}font-size:11px;">${escHtml(p.refNumber)}<br>${escHtml(g.cn.poNumber || '')}<br>${escHtml(g.cn.grrNumber || 'No GRR yet')}</td>
+                        <td style="${td}font-size:11px;">${g.plan ? escHtml(g.plan) + (g.its.length ? ' #' + g.its.map(i => i.line_no).join(', #') : '') : 'Not from a plan'}</td>
+                        <td style="${td}text-align:right;">${m(planned)}</td><td style="${td}text-align:right;">${m(p.amount)}<div style="font-size:11px;color:${d > 14 ? '#A61B1B' : '#6b7a71'};">${d} day${d === 1 ? '' : 's'} ago</div></td>
+                        <td style="${td}text-align:right;"><input type="number" min="0" step="0.01" class="grSpent" data-ref="${escHtml(p.refNumber)}" value="${Number(p.amount)}" oninput="app._grSum()" aria-label="Amount spent" style="width:120px;padding:7px;border:1px solid #c9d4cd;border-radius:8px;text-align:right;"></td>
+                        <td style="${td}text-align:right;" id="grBal_${escHtml(p.refNumber)}">₦0</td></tr>`; };
+                return `<div class="header"><h2>Retire procurement payments</h2><p>${pays.length} payment${pays.length > 1 ? 's' : ''} waiting, grouped by vendor. Tick the ones covered by the same receipts.</p></div>
+                    ${Object.keys(groups).sort().map((v, n) => `<div class="grBox" style="background:#fff;border:1px solid #d9e2dc;border-radius:12px;padding:14px 16px;margin-bottom:14px;">
+                        <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px;"><div><b>${escHtml(v)}</b> <span style="color:#6b7a71;font-size:12px;">${groups[v].length} payment${groups[v].length > 1 ? 's' : ''} · ${m(groups[v].reduce((s, g) => s + Number(g.p.amount), 0))}</span></div>
+                        ${groups[v].length > 1 ? `<label style="font-size:12px;"><input type="checkbox" onchange="this.closest('.grBox').querySelectorAll('.grPick').forEach(c=>c.checked=this.checked);app._grSum()"> Tick all from this vendor</label>` : ''}</div>
+                        <div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12.5px;"><thead><tr style="background:#285B3C;color:#fff;"><th style="${th}"></th><th style="${th}">Item</th><th style="${th}">Payment / PO / GRR</th><th style="${th}">Plan</th><th style="${th}text-align:right;">Planned</th><th style="${th}text-align:right;">Paid</th><th style="${th}text-align:right;">Actually spent</th><th style="${th}text-align:right;">Difference</th></tr></thead><tbody>${groups[v].map(row).join('')}</tbody></table></div></div>`).join('')}
+                    <div style="background:#fff;border:1px solid #d9e2dc;border-radius:12px;padding:16px;margin-bottom:14px;display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px;">
+                        <div><b>Receipts</b> <span class="required">*</span><div style="font-size:12px;color:#6b7a71;margin:3px 0 8px;">Add as many as you need. They are attached to every ticked item. PDF, JPG or PNG, up to 5MB each.</div><div id="grFiles"></div><button type="button" class="btn btn-secondary" onclick="document.getElementById('grFile').click()">+ Add receipts</button><input type="file" id="grFile" accept=".pdf,.jpg,.jpeg,.png" multiple style="display:none" onchange="app._grAdd(this)"></div>
+                        <div><b>Vendor invoice</b> <span style="font-size:12px;color:#6b7a71;">optional</span><div id="grInvName" style="font-size:12px;margin:6px 0;"></div><button type="button" class="btn btn-secondary" onclick="document.getElementById('grInv').click()">+ Add invoice</button><input type="file" id="grInv" accept=".pdf,.jpg,.jpeg,.png" style="display:none" onchange="app._grAddInv(this)"></div>
+                        <div><label for="grNote"><b>Note to Finance</b> <span style="font-size:12px;color:#6b7a71;">needed if spent and paid differ</span></label><textarea id="grNote" style="width:100%;min-height:70px;margin-top:6px;padding:8px;border:1px solid #c9d4cd;border-radius:8px;font-family:inherit;font-size:13px;box-sizing:border-box;"></textarea></div></div>
+                    <div style="background:#fff;border:1px solid #d9e2dc;border-radius:12px;padding:14px 16px;margin-bottom:24px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;"><div id="grSum" style="font-size:13px;">Nothing ticked yet</div><button type="button" class="btn btn-primary" id="grSend" onclick="app.submitGroupRetirement()" disabled>Submit retirement</button></div>`;
+            },
+            _grPicked() { return [...document.querySelectorAll('.grPick:checked')].map(c => { const g = this._gr[c.value], el = [...document.querySelectorAll('.grSpent')].find(x => x.dataset.ref === c.value); return { ...g, spent: parseFloat(el.value), paid: Number(g.p.amount) }; }); },
+            _grSum() {
+                document.querySelectorAll('.grSpent').forEach(el => { const b = document.getElementById('grBal_' + el.dataset.ref), d = Number(this._gr[el.dataset.ref].p.amount) - (parseFloat(el.value) || 0);
+                    b.textContent = Math.abs(d) < 0.005 ? '₦0' : this._money(Math.abs(d)) + (d > 0 ? ' to return' : ' over'); b.style.color = Math.abs(d) < 0.005 ? '' : '#A61B1B'; });
+                const s = this._grPicked(), n = s.length, t = k => s.reduce((a, x) => a + (x[k] || 0), 0);
+                document.getElementById('grSum').innerHTML = n ? `<b>${n} item${n > 1 ? 's' : ''} ticked</b><div style="color:#6b7a71;">Paid ${this._money(t('paid'))} · Spent ${this._money(t('spent'))} · To return ${this._money(s.reduce((a, x) => a + Math.max(0, x.paid - (x.spent || 0)), 0))}</div>` : 'Nothing ticked yet';
+                const b = document.getElementById('grSend'); b.disabled = !n; b.textContent = n > 1 ? `Submit ${n} retirements` : 'Submit retirement';
+            },
+            _grOk(f) { if (f.size > 5 * 1024 * 1024) { alert(`${f.name} is larger than 5MB.`); return false; } return true; },
+            _grAdd(inp) { [...inp.files].filter(f => this._grOk(f)).forEach(f => this._grFiles.push(f)); inp.value = ''; this._grShow(); },
+            _grAddInv(inp) { const f = inp.files[0]; inp.value = ''; if (!f || !this._grOk(f)) return; this._grInv = f; document.getElementById('grInvName').textContent = f.name; },
+            _grShow() { document.getElementById('grFiles').innerHTML = this._grFiles.map((f, i) => `<div style="display:inline-flex;gap:6px;align-items:center;background:#DCEFE3;color:#1B5E3A;border-radius:20px;padding:4px 10px;font-size:12px;margin:0 6px 8px 0;">${escHtml(f.name)} <button type="button" aria-label="Remove ${escHtml(f.name)}" onclick="app._grFiles.splice(${i},1);app._grShow()" style="background:none;border:none;color:#1B5E3A;cursor:pointer;font-weight:700;">✕</button></div>`).join(''); },
+            async submitGroupRetirement() {
+                const s = this._grPicked(); if (!s.length) return;
+                if (s.some(x => !(x.spent > 0))) { alert('Enter the amount spent for every ticked item.'); return; }
+                if (!this._grFiles.length) { alert('Add at least one receipt.'); return; }
+                const note = this._fVal('grNote'), diff = s.filter(x => Math.abs(x.paid - x.spent) > 0.005);
+                if (diff.length && note.length < 5) { alert('Spent and paid are different on ' + diff.length + ' item(s). Explain why in the note to Finance.'); document.getElementById('grNote').focus(); return; }
+                if (new Set(s.map(x => x.vendor)).size > 1 && !confirm('You ticked items from more than one vendor. The same receipts will be attached to all of them. Continue?')) return;
+                const btn = document.getElementById('grSend'); if (btn.disabled) return; btn.disabled = true; btn.textContent = 'Uploading…';
+                try {
+                    // Another officer may have retired one of these since the page opened
+                    const { data: ex, error: exE } = await supabaseClient.from('retirements').select('id,refNumber,paymentRef,status').in('paymentRef', s.map(x => x.p.refNumber));
+                    if (exE) throw exE;
+                    const taken = (ex || []).filter(r => r.status !== 'rejected');
+                    if (taken.length) throw new Error('already retired: ' + taken.map(r => r.paymentRef).join(', ') + '. Refresh the page.');
+                    const files = [];
+                    for (const f of this._grFiles) { const u = await this.uploadFile(f, 'retirements'); files.push({ url: u.url, name: u.fileName }); }
+                    const inv = this._grInv ? await this.uploadFile(this._grInv, 'retirements') : null;
+                    btn.textContent = 'Saving…';
+                    const base = Date.now(), now = new Date().toISOString(), batch = s.length > 1 ? 'RG' + base : null, N = n => '₦' + Number(n).toLocaleString();
+                    const recs = s.map(x => ({ x, old: (ex || []).find(r => r.paymentRef === x.p.refNumber), body: {
+                        staffName: this.currentUser, paymentRef: x.p.refNumber, actualSpent: x.spent, amountReturned: Math.max(0, Math.round((x.paid - x.spent) * 100) / 100),
+                        expenditureDetails: [...(x.its.length ? x.its.map(i => `${i.description}: ${Number(i.quantity).toLocaleString()} ${i.unit || ''}`.trim()) : [x.cn.activityTitle || x.p.conceptNoteRef]),
+                            `Vendor: ${x.vendor}`, `Paid ${N(x.paid)}, spent ${N(x.spent)}`, [x.cn.poNumber, x.cn.grrNumber, x.plan && 'Plan ' + x.plan + (x.its.length ? ' item ' + x.its.map(i => i.line_no).join(', ') : '')].filter(Boolean).join(' · '),
+                            batch ? `Retired together with ${s.length - 1} other payment${s.length > 2 ? 's' : ''} (group ${batch})` : '', note ? 'Note: ' + note : ''].filter(Boolean).join('\n'),
+                        receiptFileUrl: files[0].url, receiptFileName: files[0].name, receiptFiles: files, invoiceFileUrl: inv ? inv.url : null, invoiceFileName: inv ? inv.fileName : null,
+                        batchRef: batch, status: 'pending', submittedDate: now, rejectionReason: null, rejectedBy: null, rejectedDate: null } }));
+                    const fresh = recs.filter(r => !r.old), saved = [];
+                    if (fresh.length) { const { data, error } = await supabaseClient.from('retirements').insert(fresh.map((r, i) => ({ refNumber: 'RET' + (base + i), ...r.body }))).select(); if (error) throw error; saved.push(...data); }
+                    for (const r of recs.filter(r => r.old)) { const { data, error } = await supabaseClient.from('retirements').update(r.body).eq('id', r.old.id).select(); if (error) throw new Error((saved.length ? saved.length + ' saved, then stopped: ' : '') + error.message); saved.push(...data); }
+                    saved.forEach(r => { const i = this.data.retirements.findIndex(q => q.id === r.id); if (i > -1) this.data.retirements[i] = r; else this.data.retirements.unshift(r); });
+                    this.clearCache();
+                    for (const r of saved) await this._logAudit('retirements', r.refNumber, 'retirement_submitted', `${N(r.actualSpent)} for ${r.paymentRef}${batch ? ', group ' + batch : ''}`);
+                    for (const f of this._financeOfficersForStage('reviewer')) await this.createNotification(f, `${saved.length} procurement retirement${saved.length > 1 ? 's' : ''} (${N(s.reduce((a, x) => a + x.spent, 0))}) from ${this.currentUser} ${saved.length > 1 ? 'are' : 'is'} waiting for your review.`, 'info', saved[0].paymentRef);
+                    alert(`${saved.length} retirement${saved.length > 1 ? 's' : ''} sent to Finance.`); this.showView('dashboard');
+                } catch (e) { alert('Could not submit: ' + (e.message || e)); btn.disabled = false; this._grSum(); }
+            },
+            // ───────────── Finance: one signature for retirements submitted together ─────────────
+            _retGroup(r) { return !r.batchRef ? [] : (this.data.retirements || []).filter(x => x.batchRef === r.batchRef && this._financeStageForCurrentStatus(x.status) === this._financeStageForCurrentStatus(r.status)); },
+            async openRetirementGroup(batch, refNumber) {
+                const first = this.data.retirements.find(r => r.refNumber === refNumber), list = first ? this._retGroup(first) : []; if (!list.length) return;
+                const stage = this._financeStageForCurrentStatus(first.status);
+                if (!this._canActOnFinanceStage(stage)) { alert('This group is not waiting for you.'); return; }
+                const link = (u, t) => u ? `<a href="${escHtml(u)}" target="_blank">${t}</a>` : '';
+                const files = this._retFilesOf(first);
+                this._fleetModal('retGrpOv', `Retired together: ${list.length} payments`, `
+                    <p style="font-size:13px;margin:0 0 8px;">Submitted by ${escHtml(first.staffName || '')}. Untick any you do not want to sign now. To send one back, use Reject on that item.</p>
+                    <div style="font-size:13px;margin-bottom:10px;"><b>Receipts:</b> ${files.map((f, i) => link(f.url, escHtml(f.name || 'Receipt ' + (i + 1)))).join(' · ') || 'none'}${first.invoiceFileUrl ? ' · <b>Invoice:</b> ' + link(first.invoiceFileUrl, 'open') : ''}</div>
+                    <div style="max-height:46vh;overflow:auto;">${list.map(r => `<label style="display:flex;gap:10px;padding:9px 0;border-top:1px solid #e5e7eb;font-size:13px;"><input type="checkbox" class="rgPick" value="${escHtml(r.refNumber)}" checked><span style="flex:1;"><b>${escHtml(String(r.expenditureDetails || r.paymentRef).split('\n')[0])}</b><span style="display:block;font-size:11px;color:#666;white-space:pre-wrap;">${escHtml(String(r.expenditureDetails || '').split('\n').slice(1).filter(x => !x.startsWith('Retired together')).join('\n'))}</span></span><span style="text-align:right;"><b>${this._money(r.actualSpent)}</b>${Number(r.amountReturned) > 0 ? `<br><span style="color:#A61B1B;font-size:11px;">${this._money(r.amountReturned)} to return</span>` : ''}</span></label>`).join('')}</div>`,
+                    'app._signRetirementGroup()', (stage === 'authorizer' ? 'Approve' : 'Review') + ' and sign');
+                this._rgStage = stage;
+            },
+            async _signRetirementGroup() {
+                const refs = [...document.querySelectorAll('.rgPick:checked')].map(c => c.value), stage = this._rgStage;
+                if (!refs.length) { alert('Tick at least one.'); return; }
+                const list = this.data.retirements.filter(r => refs.includes(r.refNumber)), total = list.reduce((s, r) => s + Number(r.actualSpent || 0), 0);
+                document.getElementById('retGrpOv')?.remove();
+                const sig = await this._showSignaturePad(`Finance ${this._financeStageLabel(stage)} Signature`, `I, ${this.currentUser}, ${stage === 'reviewer' ? 'confirm I have reviewed' : 'authorize and finalize'} ${refs.length} retirements submitted together (${this._money(total)} spent): ${refs.join(', ')}.`);
+                if (!sig) return;
+                const now = new Date().toISOString(), final = stage === 'authorizer';
+                const upd = final ? { status: 'approved', approvedDate: now, approvedBy: this.currentUser, approversignaturedata: sig, approversignedat: now }
+                    : stage === 'reviewer' ? { status: 'finance_approved', reviewedBy: this.currentUser, reviewedAt: now, reviewSignatureData: sig }
+                    : { status: 'finance_approved', financeApprovedBy: this.currentUser, financeApproved: now, financeApproveSignatureData: sig };
+                try {
+                    // only those still at the stage they were opened at
+                    const { data: done, error } = await supabaseClient.from('retirements').update(upd).in('refNumber', refs).in('status', [...new Set(list.map(r => r.status))]).select('refNumber,staffName,paymentRef,actualSpent');
+                    if (error) throw error;
+                    if (!done || !done.length) throw new Error('nothing was changed. Refresh and try again.');
+                    await supabaseClient.from('document_signatures').insert(done.map(r => ({ docRef: r.refNumber, docType: 'retirement', relatedRef: r.paymentRef || r.refNumber, signerName: this.currentUser, signerRole: `finance_${stage}`, signatureData: sig, signedAt: now, pageContext: `retirement_${stage}` })));
+                    for (const r of done) await this._logAudit('retirements', r.refNumber, `retirement_${stage}ed`, `${this._financeStageLabel(stage)} by ${this.currentUser} (Finance ${stage}), signed together with ${done.length - 1} other(s). Staff: ${r.staffName}. Amount spent: ₦${Number(r.actualSpent || 0).toLocaleString()}.`);
+                    if (final) await this.createNotification(done[0].staffName, `Your ${done.length} retirement${done.length > 1 ? 's' : ''} (${this._money(done.reduce((s, r) => s + Number(r.actualSpent || 0), 0))}) ${done.length > 1 ? 'have' : 'has'} been approved by Finance.`, 'success', done[0].paymentRef);
+                    else for (const off of this._financeOfficersForStage('authorizer')) await this.createNotification(off, `${done.length} retirements submitted together have been reviewed and are awaiting your final approval.`, 'info', done[0].paymentRef);
+                    alert(`${done.length} retirement${done.length > 1 ? 's' : ''} ${final ? 'approved' : 'reviewed'}.${done.length < refs.length ? ' ' + (refs.length - done.length) + ' had already moved on.' : ''}`);
+                    await this.loadData(); this.showView('approvals');
+                } catch (e) { alert('Error processing: ' + (e.message || e)); }
+            },
+            // ───────────── Dossier: fuller note, and the plan as an annex ─────────────
+            _askDossierPlan(refNumber) {
+                document.getElementById('dosPick')?.remove();
+                this._fleetModal('dosPick', 'What should the dossier include?', `
+                    <label style="display:flex;gap:10px;padding:12px;border:1px solid #d9e2dc;border-radius:10px;margin-bottom:10px;font-size:14px;cursor:pointer;"><input type="radio" name="dosP" value="item" checked><span><b>This item only</b><br><span style="font-size:12px;color:#666;">For a donor. Shows this note's plan item and the plan signatures.</span></span></label>
+                    <label style="display:flex;gap:10px;padding:12px;border:1px solid #d9e2dc;border-radius:10px;font-size:14px;cursor:pointer;"><input type="radio" name="dosP" value="full"><span><b>The full procurement plan</b><br><span style="font-size:12px;color:#666;">For audits and internal use. Shows every item and price in the plan.</span></span></label>`,
+                    `const v=document.querySelector('input[name=dosP]:checked').value;document.getElementById('dosPick').remove();app.downloadConceptNoteFile('${escHtml(refNumber)}',v)`, 'Download');
+            },
+            async _dossierPlanParts(cn, mode, payments, retirements) {
+                const { data: pl } = await supabaseClient.from('procurement_plans').select('*').eq('ref', cn.procurementPlanRef).maybeSingle();
+                if (!pl) return null;
+                const [{ data: pits }, { data: psg }, st] = await Promise.all([
+                    supabaseClient.from('procurement_plan_items').select('*').eq('plan_id', pl.id).order('line_no'),
+                    supabaseClient.from('document_signatures').select('signerName,pageContext,signedAt,signatureData').eq('docRef', pl.ref).order('signedAt'), this._ppItemStatus(pl.ref)]);
+                const all = pits || [], own = all.filter(i => i.cn_ref === cn.refNumber); if (!own.length) return null;
+                const D = d => d ? new Date(d).toLocaleDateString('en-NG', { day: 'numeric', month: 'long', year: 'numeric' }) : '', M = n => '₦' + Number(n || 0).toLocaleString();
+                const f = (l, v) => v ? `<div><div class="lbl">${l}</div><div class="val" style="font-weight:400;white-space:pre-wrap;">${v}</div></div>` : '';
+                const uniq = k => [...new Set(own.map(i => String(i[k] || '').trim()).filter(Boolean))].map(escHtml).join('; '), dates = k => [...new Set(own.map(i => i[k]).filter(Boolean))].sort().map(D).join('; ');
+                const paid = (payments || []).filter(p => p.status === 'paid').reduce((s, p) => s + Number(p.amount || 0), 0), planned = own.reduce((s, i) => s + Number(i.total), 0);
+                const oks = (retirements || []).filter(r => r.status !== 'rejected'), spent = oks.reduce((s, r) => s + Number(r.actualSpent || 0), 0), open = (payments || []).some(p => p.status !== 'paid' && p.status !== 'rejected');
+                const needs = own.map(i => i.need_by ? `<div style="margin-bottom:10px;">${own.length > 1 ? `<div class="val">${escHtml(i.description)}</div>` : ''}<div class="lbl" style="margin-top:4px;">Reason for the purchase</div><div style="white-space:pre-wrap;line-height:1.6;">${escHtml(i.need_reason)}</div><div class="lbl" style="margin-top:8px;">Who will use it, and where</div><div style="white-space:pre-wrap;line-height:1.6;">${escHtml(i.need_users)}</div><div style="font-size:10px;color:#777;margin-top:4px;">Written by ${escHtml(i.need_by)} on ${D(i.need_at)}${i.need_late ? ', after the purchase had started' : ''}</div></div>` : '').join('');
+                const cc = { programme_activity: 'Programme activity', programme_support: 'Programme support', administration: 'Administration / overhead' }[pl.cost_classification];
+                const details = `${needs ? '<h2>WHY THIS PURCHASE IS NEEDED</h2>' + needs : ''}
+                    <h2>WHERE IT FITS IN THE PROJECT</h2><div class="grid3">${f('Result area', uniq('result_area'))}${f('Work plan activity', uniq('activity'))}${f('Sub-activity', uniq('sub_activity'))}${f('Budget line', uniq('budget_line'))}${f('Procurement ID', uniq('proc_id'))}${f('Type of purchase', [uniq('category'), uniq('proc_category'), uniq('recurring')].filter(Boolean).join(' · '))}${f('Procurement plan', `${escHtml(pl.ref)}, item ${own.map(i => i.line_no).join(', ')}`)}${f('Quarter', uniq('quarter'))}</div>
+                    <h2>WHAT IS BEING BOUGHT</h2><table><thead><tr><th>#</th><th>Item</th><th>Specification</th><th style="text-align:right;">Quantity</th><th style="text-align:right;">Unit cost</th><th style="text-align:right;">Planned total</th></tr></thead><tbody>${own.map(i => `<tr><td>${i.line_no}</td><td><b>${escHtml(i.description)}</b></td><td>${escHtml(i.specification || '—')}</td><td style="text-align:right;">${Number(i.quantity).toLocaleString()} ${escHtml(i.unit || '')}</td><td style="text-align:right;">${M(i.unit_cost)}</td><td style="text-align:right;">${M(i.total)}</td></tr>`).join('')}</tbody></table>
+                    <h2>TIMING AND COST</h2><div class="grid3">${f('Needed on site by', dates('required_on_site'))}${f('Activity date', dates('activity_date'))}${f('Planned work period', [dates('start_date'), dates('end_date')].filter(Boolean).join(' to '))}${f('Planned cost', M(planned))}${paid ? f('Paid to vendor', M(paid)) : ''}${paid && !open && planned - paid > 0.5 ? f('Saving against the plan', M(planned - paid)) : ''}${paid && !open && paid - planned > 0.5 ? f('Above the plan', M(paid - planned)) : ''}${oks.length ? f('Retired', M(spent) + (oks.every(r => r.status === 'approved') ? ', approved by Finance' : ', with Finance')) : ''}</div>`;
+                const full = mode === 'full', show = full ? all : own;
+                const sig = (l, ctx, name, at) => { const x = [...(psg || [])].reverse().find(s => s.pageContext === ctx && (!name || s.signerName === name)); return `<div style="border:1px solid #ddd;border-radius:6px;padding:8px 10px;"><div class="lbl">${l}</div>${x && x.signatureData && name ? `<img src="${x.signatureData}" style="height:48px;max-width:100%;display:block;margin:4px 0;">` : '<div style="height:48px;"></div>'}<div style="font-weight:700;font-size:12px;">${escHtml(name || 'Not signed')}</div><div style="font-size:10px;color:#777;">${D(at)}</div></div>`; };
+                const annex = `<div style="page-break-before:always;"><h2>ANNEX: ${full ? 'APPROVED PROCUREMENT PLAN' : 'PROCUREMENT PLAN APPROVAL'}</h2>
+                    <div class="grid3">${f('Plan', `${escHtml(pl.ref)} · ${escHtml(pl.title)}`)}${f('Project', escHtml(pl.project_code))}${f('Period', [D(pl.period_from), D(pl.period_to)].filter(Boolean).join(' to '))}${full ? f('Plan total', `${M(pl.total)} for ${all.length} items`) : ''}${f('Cost classification', cc)}${pl.resubmissions ? f('Corrected and resubmitted', `${pl.resubmissions} time${pl.resubmissions > 1 ? 's' : ''}`) : ''}${full ? f('Plan document', pl.file_url ? `<a href="${escHtml(pl.file_url)}" target="_blank">${escHtml(pl.file_name || 'Open')}</a>` : '') : ''}</div>
+                    ${full && pl.notes ? `<p><b>Notes:</b> ${escHtml(pl.notes)}</p>` : ''}
+                    <table><thead><tr><th>#</th><th>Proc. ID</th><th>Budget line</th><th>Result area / activity</th><th>Requirement and specification</th><th>Category</th><th style="text-align:right;">Qty</th><th style="text-align:right;">Unit cost</th><th style="text-align:right;">Total</th><th>On site by</th><th>Status</th></tr></thead><tbody>
+                    ${show.map(i => { const me = i.cn_ref === cn.refNumber, b = full && me ? 'background:#E8F5E9;' : ''; const c = (v, s) => `<td style="${b}${s || ''}">${v}</td>`; return `<tr>${c(i.line_no)}${c(escHtml(i.proc_id || ''))}${c(escHtml(i.budget_line || ''))}${c(escHtml([i.result_area, i.activity, i.sub_activity].filter(Boolean).join(' › ')))}${c(`<b>${escHtml(i.description)}</b>${i.specification ? `<div style="color:#555;">${escHtml(i.specification)}</div>` : ''}`)}${c(escHtml(i.category || ''))}${c(Number(i.quantity).toLocaleString() + ' ' + escHtml(i.unit || ''), 'text-align:right;')}${c(M(i.unit_cost), 'text-align:right;')}${c(M(i.total), 'text-align:right;')}${c(D(i.required_on_site))}${c((st ? this._ppStage(st[i.id])[0] : (i.cn_ref ? 'Started' : 'Not started')) + (full && me ? '<div style="font-weight:700;">This note</div>' : ''))}</tr>`; }).join('')}
+                    <tr><td colspan="8" style="text-align:right;font-weight:700;">Total</td><td style="text-align:right;font-weight:700;">${M(show.reduce((s, i) => s + Number(i.total), 0))}</td><td colspan="2"></td></tr></tbody></table>
+                    ${full ? '' : `<p style="font-size:11px;color:#777;">The plan holds ${all.length} item${all.length > 1 ? 's' : ''}. Only the item${own.length > 1 ? 's' : ''} on this concept note ${own.length > 1 ? 'are' : 'is'} shown.</p>`}
+                    <h2>PLAN SIGNATURES</h2><div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;">${sig('Prepared by (Procurement)', 'pp_procurement', pl.created_by, pl.submitted_at)}${sig('Budget Owner', 'pp_bo', pl.bo_by, pl.bo_at)}${sig('Executive Director', 'pp_ed', pl.ed_by, pl.ed_at)}${sig('Finance', 'pp_finance', pl.finance_by, pl.finance_at)}</div></div>`;
+                return { details, annex, repeats: own.every(i => i.need_reason && String(cn.objective || '').includes(i.need_reason)) };
+            },
             // On a concept note raised from a plan: say so, with the signers
             async _ppCnBanner(refNumber) {
                 const cn = this.data.conceptNotes.find(c => c.refNumber === refNumber);
@@ -9884,6 +10160,17 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
                 const div = document.createElement('div'); div.id = 'ppCnBanner';
                 div.style.cssText = 'background:#E8F5E9;border:1px solid #A5D6A7;border-radius:10px;padding:10px 14px;margin-bottom:16px;font-size:13px;';
                 div.innerHTML = `📋 Raised from procurement plan <a href="#" onclick="app.viewProcPlan('${escHtml(cn.procurementPlanRef)}');return false;"><b>${escHtml(cn.procurementPlanRef)}</b></a>${p ? ` (${escHtml(p.title)}), signed by the Budget Owner (${escHtml(p.bo_by || '')}), ED (${escHtml(p.ed_by || '')}) and Finance (${escHtml(p.finance_by || '')})` : ''}. No separate concept-note approval is needed.`;
+                this._ppCnOpen = refNumber; this._ppViewing = false;
+                try {
+                    const { data: own } = await supabaseClient.from('procurement_plan_items').select('*').eq('cn_ref', refNumber).order('line_no');
+                    if (own && own.length) {
+                        this._ppCurrent = { plan: { ref: cn.procurementPlanRef }, items: own };
+                        const D = d => d ? new Date(d).toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+                        div.innerHTML += own.map(i => `<div style="background:#fff;border-radius:8px;padding:10px 12px;margin-top:10px;"><b>${escHtml(i.description)}</b> · ${Number(i.quantity).toLocaleString()} ${escHtml(i.unit || '')} · ${this._money(i.total)}
+                            <div style="font-size:12px;color:#444;margin-top:4px;">${[['Specification', i.specification], ['Activity', [i.result_area, i.activity, i.sub_activity].filter(Boolean).join(' › ')], ['Budget line', i.budget_line], ['Needed on site by', D(i.required_on_site)]].filter(x => x[1]).map(([k, v]) => `<div><span style="color:#777;">${k}:</span> ${escHtml(v)}</div>`).join('')}</div>
+                            <div style="font-size:12px;margin-top:6px;">${this._ppNeedCell(i, this.getUserRole() === 'procurement', true, true)}</div></div>`).join('');
+                    }
+                } catch (e) {}
                 const hdr = main.querySelector('.header');
                 if (hdr && hdr.parentNode) hdr.parentNode.insertBefore(div, hdr.nextSibling); else main.prepend(div);
             },
