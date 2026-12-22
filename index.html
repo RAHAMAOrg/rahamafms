@@ -919,6 +919,7 @@
                 }
                 if (_poVendorToken) { this._renderVendorPOSignPage(_poVendorToken); return; }
                 this._setupOfflineDetection();
+                this._docLinksInit();
                 this._setupSessionTimeout();
                 const params = new URLSearchParams(window.location.search);
                 const urlSession = params.get('session');
@@ -1752,6 +1753,49 @@
                 }
             },
             
+            // ───────────── Documents are private: every link is opened with a short-lived pass ─────────────
+            // Records keep the file's address. The address alone opens nothing; a signed-in person gets a
+            // pass for five minutes when they click, and a dossier carries passes that last DOSSIER_LINK_DAYS.
+            DOSSIER_LINK_DAYS: 90,
+            _DOC_RE: /https:\/\/[a-z0-9]+\.supabase\.co\/storage\/v1\/object\/public\/(fms-documents|documents)\/([^"'<>\s?]+)(?:\?[^"'<>\s]*)?/g,
+            _docPlace(u) {
+                const m = new RegExp(this._DOC_RE.source).exec(String(u || '')); if (!m) return null;
+                let path = m[2]; try { path = decodeURIComponent(path.replace(/&amp;/g, '&')); } catch (e) {}
+                return { bucket: m[1], path };
+            },
+            async _signDoc(u, seconds) {
+                const d = this._docPlace(u); if (!d) return u;
+                try { const { data, error } = await supabaseClient.storage.from(d.bucket).createSignedUrl(d.path, seconds || 300); if (!error && data && data.signedUrl) return data.signedUrl; } catch (e) {}
+                return null;
+            },
+            // True only until the document folders are made private
+            async _docStillOpen(u) { try { return (await fetch(u, { method: 'HEAD' })).ok; } catch (e) { return false; } },
+            // Returns the text with every document address replaced; `failed` counts the ones that could not be
+            async _signDocsIn(html, days) {
+                const all = [...new Set(String(html).match(this._DOC_RE) || [])]; if (!all.length) return { html, count: 0, failed: 0 };
+                const map = {}; let failed = 0;
+                for (let i = 0; i < all.length; i += 8) await Promise.all(all.slice(i, i + 8).map(async u => { const s = await this._signDoc(u, days * 86400); if (s) map[u] = s; else if (!(await this._docStillOpen(u))) failed++; }));
+                return { html: String(html).replace(this._DOC_RE, u => map[u] || u), count: all.length, failed };
+            },
+            _dossierLinkNote(n) {
+                const till = new Date(Date.now() + this.DOSSIER_LINK_DAYS * 86400000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
+                return n ? `<div>Links to attachments in this file work until ${till}. After that, download it again from the FMS.</div>` : '';
+            },
+            async _signDocsInWindow(w) {
+                try { for (const a of [...w.document.querySelectorAll('a[href]')].filter(x => this._docPlace(x.href))) { const s = await this._signDoc(a.href, this.DOSSIER_LINK_DAYS * 86400); if (s) a.href = s; } } catch (e) {}
+            },
+            _docLinksInit() {
+                document.addEventListener('click', async ev => {
+                    const a = ev.target && ev.target.closest && ev.target.closest('a[href]'); if (!a || !this._docPlace(a.href)) return;
+                    ev.preventDefault();
+                    const w = window.open('', '_blank');   // opened now, while the click still counts, so phones do not block it
+                    if (w) { try { w.document.write('<p style="font-family:sans-serif;padding:24px;">Opening the document…</p>'); } catch (e) {} }
+                    let u = await this._signDoc(a.href, 300);
+                    if (!u && await this._docStillOpen(a.href)) u = a.href;
+                    if (!u) { if (w) w.close(); alert('This document could not be opened. Sign in again, then try once more.'); return; }
+                    if (w) { try { w.opener = null; } catch (e) {} w.location.replace(u); } else window.location.href = u;
+                });
+            },
             async downloadFile(fileUrl, fileName) {
                 if (typeof fileUrl === 'string' && fileUrl.startsWith('private:')) {
                     const rest = fileUrl.slice(8); const slash = rest.indexOf('/');
@@ -1763,14 +1807,15 @@
                     window.URL.revokeObjectURL(url); return;
                 }
                 try {
-                    const response = await fetch(fileUrl);
+                    const response = await fetch((await this._signDoc(fileUrl, 300)) || fileUrl);
+                    if (!response.ok) throw new Error('HTTP ' + response.status);
                     const blob = await response.blob();
                     const url = window.URL.createObjectURL(blob);
                     const link = document.createElement('a');
                     link.href = url; link.download = fileName || 'download';
                     document.body.appendChild(link); link.click(); document.body.removeChild(link);
                     window.URL.revokeObjectURL(url);
-                } catch (error) { console.error('Download error:', error); alert('Failed to download file'); }
+                } catch (error) { console.error('Download error:', error); alert('This document could not be downloaded. Sign in again, then try once more.'); }
             },
             
             validateAccountNumber(accountNumber) { return /^\d{10}$/.test(accountNumber); },
@@ -6049,7 +6094,9 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
 </div>
 </body></html>`;
 
-                const blob = new Blob([html], { type: 'text/html' });
+                const _sd = await this._signDocsIn(html, this.DOSSIER_LINK_DAYS);
+                if (_sd.failed) alert(_sd.failed + ' attachment link(s) in this file could not be prepared and may not open. Sign in again and download it once more.');
+                const blob = new Blob([_sd.html.replace('</body>', this._dossierLinkNote(_sd.count) + '</body>')], { type: 'text/html' });
                 const url = window.URL.createObjectURL(blob);
                 const link = document.createElement('a');
                 link.href = url; link.download = `${refNumber}_Quotation_Analysis.html`;
@@ -8767,7 +8814,9 @@ ${ppSection}
 </div>
 </body></html>`;
 
-                const blob = new Blob([htmlContent], { type: 'text/html' });
+                const _sd = await this._signDocsIn(htmlContent, this.DOSSIER_LINK_DAYS);
+                if (_sd.failed) alert(_sd.failed + ' attachment link(s) in this dossier could not be prepared and may not open. Sign in again and download it once more.');
+                const blob = new Blob([_sd.html.replace('</body>', this._dossierLinkNote(_sd.count) + '</body>')], { type: 'text/html' });
                 const url = window.URL.createObjectURL(blob);
                 const link = document.createElement('a');
                 link.href = url; link.download = `${cn.refNumber}_Full_Dossier.html`;
@@ -12897,7 +12946,7 @@ ${vendors.length > 1 ? `
 </body></html>`;
 
                     const w = window.open('', '_blank', 'width=900,height=800');
-                    if (w) { w.document.write(html); w.document.close(); }
+                    if (w) { w.document.write(html); w.document.close(); this._signDocsInWindow(w); }
 
                     // Slight delay between windows so browsers don't suppress them
                     if (vi < vendors.length - 1) {
@@ -13085,7 +13134,7 @@ ${vendors.length > 1 ? `
 </div>
 </body></html>`;
                     const w = window.open('', '_blank', 'width=1000,height=780');
-                    if (w) { w.document.write(html); w.document.close(); }
+                    if (w) { w.document.write(html); w.document.close(); this._signDocsInWindow(w); }
 
                     // Slight delay between windows so browsers don't suppress them
                     if (gi < _grrDocs.length - 1) {
