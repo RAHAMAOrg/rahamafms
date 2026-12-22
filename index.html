@@ -1014,6 +1014,7 @@
                     }
                 }
                 this._refreshSectionNav();
+                this._navInit();
                 this._initSectionCrumb();
                 this._initPager();
                 this.showView('dashboard');
@@ -1422,8 +1423,9 @@
                     this.data.notifications = notifs || [];
                     this.renderNotificationBadge();
                     this.clearCache();
-                    if (document.querySelector('.nav button[data-view="dashboard"]')?.classList.contains('active')) {
+                    if (document.querySelector('.nav button[data-view="dashboard"]')?.classList.contains('active') && !(this._navCur && (this._navCur.detail || this._navCur.view !== 'dashboard'))) {
                         this.renderDashboard(document.getElementById('mainContent'));
+                        if (!this._navCur) this._navCur = { key: 'view:dashboard', view: 'dashboard', detail: false, redo: () => this.showView('dashboard', true) };
                     }
                 } catch (error) {
                     console.error('Data load error:', error);
@@ -1771,7 +1773,99 @@
                 document.querySelectorAll('.form-error').forEach(el => el.remove());
             },
             
-            showView(viewName) {
+            // ───────────── Back goes to exactly where you were ─────────────
+            // Every page opened is remembered with its content, scroll position, tab and filters.
+            // Back (button on the page, or the phone's own back) puts it back as it was. If something
+            // was saved in between, the page is loaded again so it is never out of date.
+            _NAV_DETAIL: ['viewConceptNoteDetails', 'viewProcPlan', 'viewFleetRequest', 'openStaffExit', 'openAddStaff', 'openSalaryAdvanceForm', 'viewSalaryAdvance', 'renderSalaryNetPay',
+                'openPayrollForm', 'viewPayroll', 'showConceptNoteTracking', 'showSecurityReview', 'showQuotationAnalysis', 'showPOCreationForm', 'showProcurementUpload'],
+            _NAV_STATE: ['_ppCurrent', '_ppViewing', '_ppCnOpen', '_curView', '_gr', '_grFiles', '_grInv', '_prForm'],
+            _navInit() {
+                if (this._navOn) return; this._navOn = true;
+                this._navStack = []; this._navCur = null; this._navWrites = 0; this._navSkip = 0; this._navTyped = false;
+                this._NAV_DETAIL.forEach(n => { const f = this[n]; if (typeof f !== 'function') return;
+                    this[n] = function (...a) { this._navPush({ key: n + ':' + (a[0] == null ? '' : a[0]), detail: true, redo: () => this[n](...a) }); return f.apply(this, a); }; });
+                // These lists are redrawn directly after a save: from an opened item, go back to where it was opened
+                ['renderSalaryAdvances', 'renderPayroll', 'renderStaffAdmin'].forEach(n => { const f = this[n]; if (typeof f !== 'function') return;
+                    this[n] = function (...a) { const cur = this._navCur; if (cur && cur.detail) { let i = this._navStack.length - 1; while (i >= 0 && this._navStack[i].detail) i--; if (i >= 0) { this._navTo(i, true); return; } } return f.apply(this, a); }; });
+                const log = this._logAudit; if (log) this._logAudit = function (...a) { this._navWrites++; return log.apply(this, a); };
+                try { const rpc = supabaseClient.rpc.bind(supabaseClient);
+                    supabaseClient.rpc = (n, ...a) => { if (!/(_list|_get|_status|_mine|_limits|_projects|_lines|_stock|_gap|_outstanding|_lookup|_intake|_admin|_grr|_lead)$|^(my_|can_|fms_exceptions|fms_expire|ensure_|touch_)/.test(n)) this._navWrites++; return rpc(n, ...a); }; } catch (e) {}
+                const main = document.getElementById('mainContent');
+                main.addEventListener('input', e => { if (e.isTrusted && (e.target.tagName === 'TEXTAREA' || e.target.closest('form'))) this._navTyped = true; });
+                try { history.replaceState({ ...(history.state || {}), fmsNav: 0 }, ''); } catch (e) {}
+                window.addEventListener('popstate', e => {
+                    if (this._navSkip > 0) { this._navSkip--; return; }
+                    const d = (e.state && e.state.fmsNav) || 0; if (this._navStack.length <= d) return;
+                    const stay = () => { try { history.pushState({ fmsNav: this._navStack.length }, ''); } catch (x) {} };
+                    const ov = [...document.body.children].reverse().find(x => { const s = getComputedStyle(x); return s.position === 'fixed' && s.display !== 'none' && s.visibility !== 'hidden' && x.offsetWidth >= innerWidth * 0.9 && x.offsetHeight >= innerHeight * 0.9; });
+                    if (ov) { stay(); const b = [...ov.querySelectorAll('button')].find(x => /^(✕|×|✖|cancel|close|not now)/i.test(x.textContent.trim())); if (b) b.click(); return; }
+                    if (this._navTyped && !confirm('Leave this page? What you typed will be lost.')) { stay(); return; }
+                    this._navTo(this._navStack.length - 1, false, true);
+                });
+            },
+            _navPush(next) {
+                if (!this._navOn) return;
+                this._navTick = null;
+                const c = document.getElementById('mainContent'), cur = this._navCur, nodes = [...c.childNodes], top = this._navStack[this._navStack.length - 1];
+                if (cur && cur.key === next.key) { cur.redo = next.redo; this._navTyped = false; return; }
+                const loading = !c.children.length || (c.children.length === 1 && c.firstElementChild.classList.contains('loading-spinner'));
+                const same = top && top.nodes.some(n => n.nodeType === 1 && n.parentNode === c);   // one open leading straight to another
+                if (cur && !loading && !same) {
+                    const st = {}; this._NAV_STATE.forEach(k => { st[k] = this[k]; });
+                    this._navStack.push({ ...cur, nodes, y: window.scrollY, writes: this._navWrites, st });
+                    if (this._navStack.length > 25) this._navStack.shift();
+                    else try { history.pushState({ fmsNav: this._navStack.length }, ''); } catch (e) {}
+                }
+                this._navCur = next; this._navTyped = false;
+                if (next.detail) window.scrollTo(0, 0);
+            },
+            goBack(fallback) {
+                const c = document.getElementById('mainContent'), s = this._navStack || [];
+                if (this._navTyped && !confirm('Leave this page? What you typed will be lost.')) return;
+                let i = s.length - 1; while (i >= 0 && s[i].nodes.some(n => n.nodeType === 1 && n.parentNode === c)) i--;
+                this._nextMode = null;
+                if (i < 0) return this.showView(fallback || 'dashboard');
+                this._navTo(i);
+            },
+            _navTo(i, fresh, fromPop) {
+                const s = this._navStack, e = s[i], k = s.length - i, c = document.getElementById('mainContent'); if (!e) return;
+                s.length = i;
+                if (!fromPop) { this._navSkip++; try { history.go(-k); } catch (x) { this._navSkip--; } }
+                this._navCur = { key: e.key, detail: e.detail, view: e.view, redo: e.redo }; this._navTyped = false;
+                Object.assign(this, e.st);
+                if (this._curView) { document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('active', b.dataset.view === this._curView)); this._markSection(this._curView); }
+                const tick = this._navTick = {}; let done = false;
+                const stop = () => { done = true; }; ['wheel', 'touchstart', 'keydown'].forEach(v => window.addEventListener(v, stop, { once: true, passive: true }));
+                if (!fresh && e.writes === this._navWrites && e.view !== 'dashboard') { c.replaceChildren(...e.nodes); window.scrollTo(0, e.y); requestAnimationFrame(() => { if (!done) window.scrollTo(0, e.y); }); return; }
+                // Load again, then put the tab, filters and position back
+                const kept = {}, tab = e.view === 'auditTrail' ? this._activeAuditTab : null;
+                e.nodes.forEach(n => n.querySelectorAll && n.querySelectorAll('input[id],select[id]').forEach(x => { if (!x.closest('form') && !['checkbox', 'radio', 'file', 'password', 'number'].includes(x.type) && x.value && (x.tagName === 'SELECT' ? x.selectedIndex > 0 : true)) kept[x.id] = x.value; }));
+                e.redo(); const t0 = Date.now(); let last = -1, still = 0, tabbed = !tab || tab === 'activity';
+                const settle = () => {
+                    if (this._navTick !== tick || Date.now() - t0 > 6000) return;
+                    const busy = c.querySelector('.loading-spinner, .rp-skel') || !c.children.length;
+                    if (!busy) {
+                        if (!tabbed) { tabbed = true; this._switchAuditTab(tab); }
+                        Object.keys(kept).forEach(id => { const x = document.getElementById(id); if (!x || !c.contains(x)) return; const v = kept[id]; delete kept[id]; if (x.value !== v) { x.value = v; if (x.value === v) x.dispatchEvent(new Event(x.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true })); } });
+                        if (document.documentElement.scrollHeight - innerHeight < e.y - 2) c.querySelectorAll('.pg-more [data-all]').forEach(b => b.click());
+                        if (!done) window.scrollTo(0, e.y);
+                        const h = document.documentElement.scrollHeight; still = h === last ? still + 1 : 0; last = h;
+                        if (still > 8 && Math.abs(window.scrollY - e.y) < 3) return;
+                    }
+                    setTimeout(settle, 100);
+                };
+                setTimeout(settle, 120);
+            },
+            showView(viewName, again) {
+                // After a decision the page asks for 'approvals' or 'dashboard' itself (no click):
+                // go back to the list the item was opened from instead.
+                const clicked = window.event && ['click', 'keydown'].includes(window.event.type);
+                if (!again && !clicked && this._navOn && this._navCur && this._navCur.detail && ['approvals', 'dashboard'].includes(viewName)) {
+                    let i = this._navStack.length - 1; while (i >= 0 && this._navStack[i].detail) i--;
+                    if (i >= 0 && this._navStack[i].view !== 'approvals') { this._nextMode = null; this._navTo(i, true); return; }
+                    if (i >= 0 && viewName === 'approvals' && !this._nextMode) { this._navTo(i, true); return; }
+                }
                 if (viewName === 'approvals' && this._nextMode && this.currentUser) {
                     const nm = this._nextMode; this._nextMode = null;
                     let nxt = null;
@@ -1785,6 +1879,7 @@
                 document.querySelectorAll('.nav button').forEach(btn => btn.classList.remove('active'));
                 const targetBtn = document.querySelector(`.nav button[data-view="${viewName}"]`);
                 if (targetBtn) targetBtn.classList.add('active');
+                if (!again) this._navPush({ key: 'view:' + viewName, view: viewName, detail: false, redo: () => this.showView(viewName, true) });
                 this._markSection(viewName);
                 this._curView = viewName;
                 const content = document.getElementById('mainContent');
@@ -1924,6 +2019,10 @@
                 const SEC_VIEW = { mywork: 'secMywork', ops: 'secOps', reports: 'secReports' };
                 this._crumbObs = new MutationObserver(() => {
                     const v = this._curView, sec = this._VIEW_SEC[v];
+                    if (this._navCur && this._navCur.detail && this._navStack.length) {
+                        if (main.querySelector('.sec-crumb') || !main.children.length || main.querySelector(':scope > .loading-spinner') || this._navStack[this._navStack.length - 1].nodes.some(n => n.nodeType === 1 && n.parentNode === main)) return;
+                        const k = document.createElement('button'); k.type = 'button'; k.className = 'sec-crumb'; k.textContent = '‹ Back'; k.onclick = () => this.goBack(); main.prepend(k); return;
+                    }
                     if (!sec || !SEC_VIEW[sec] || v === SEC_VIEW[sec] || main.querySelector(':scope > .sec-crumb') || (main.children.length === 1 && main.firstElementChild.classList.contains('loading-spinner'))) return;
                     const b = document.createElement('button'); b.type = 'button'; b.className = 'sec-crumb';
                     b.textContent = '‹ ' + this._SECTIONS[sec].title; b.onclick = () => this.showView(SEC_VIEW[sec]);
@@ -2993,7 +3092,7 @@
                         ${cn.procurementNotes ? `<div class="form-group full-width"><label>Procurement Notes</label><textarea rows="2" readonly>${escHtml(cn.procurementNotes)}</textarea></div>` : ''}
                         ${cn.budgetOwnerNote ? `<div class="form-group full-width"><label style="color: var(--success);">Budget Owner Note</label><textarea rows="2" readonly style="border-color: var(--success);">${escHtml(cn.budgetOwnerNote)}</textarea></div>` : ''}
                         ${cn.rejectionReason ? `<div class="form-group full-width"><label style="color: var(--danger);">Rejection Reason</label><textarea rows="2" readonly style="border-color: var(--danger);">${escHtml(cn.rejectionReason)}</textarea></div>` : ''}
-                        <div class="btn-group full-width"><button class="btn btn-primary" onclick="app.showView('dashboard')">← Back to Dashboard</button></div>
+                        <div class="btn-group full-width"><button class="btn btn-primary" onclick="app.goBack('dashboard')">← Back</button></div>
                     </div>`;
             },
             
@@ -3058,7 +3157,7 @@
                                 }).join('')}
                             </div>
                             <button class="btn btn-primary" onclick="app.showView('retirement')">Submit Retirement Now →</button>
-                            <button class="btn btn-secondary" onclick="app.showView('dashboard')" style="margin-left:12px;">Back to Dashboard</button>
+                            <button class="btn btn-secondary" onclick="app.goBack('dashboard')" style="margin-left:12px;">← Back</button>
                         </div>`;
                     return;
                 }
@@ -3218,7 +3317,7 @@
                         <div class="btn-group full-width" style="flex-wrap:wrap;gap:10px;">
                             <button type="submit" class="btn btn-primary" id="secClearBtn">🛡️ Grant Clearance &amp; Sign</button>
                             <button type="button" class="btn btn-secondary" style="border-color:var(--danger);color:var(--danger);" onclick="app.denySecurityClearance('${refNumber}')">✗ Deny Clearance</button>
-                            <button type="button" class="btn btn-secondary" onclick="app.showView('approvals')">Cancel</button>
+                            <button type="button" class="btn btn-secondary" onclick="app.goBack('approvals')">Cancel</button>
                         </div>
                     </form>`;
             },
@@ -5559,7 +5658,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                         <div class="btn-group full-width">
                             <button type="submit" class="btn btn-primary" id="qaSubmitBtn">📊 Run Analysis &amp; Select Vendor →</button>
                             ${app._procBase(cn) >= 500000 ? '' : `<button type="button" class="btn btn-secondary" onclick="app.showPOCreationForm('${refNumber}')">Skip — Enter PO Directly</button>`}
-                            <button type="button" class="btn btn-secondary" onclick="app.showView('approvals')">Cancel</button>
+                            <button type="button" class="btn btn-secondary" onclick="app.goBack('approvals')">Cancel</button>
                         </div>
                     </form>`;
             },
@@ -5780,7 +5879,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                         <button class="btn btn-primary" onclick="app.acceptQuotationAnalysis('${refNumber}')">✓ Use ${r.winner.name} for PO →</button>
                         <button class="btn btn-secondary" onclick="app._downloadQuotationAnalysis('${refNumber}')" style="border-color:#1B4D8E;color:#1B4D8E;">⬇ Download Analysis Report</button>
                         <button class="btn btn-secondary" onclick="app.showQuotationAnalysis('${refNumber}')">← Revise Quotations</button>
-                        <button class="btn btn-secondary" onclick="app.showView('approvals')">Cancel</button>
+                        <button class="btn btn-secondary" onclick="app.goBack('approvals')">Cancel</button>
                     </div>`;
             },
 
@@ -6088,7 +6187,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
 
                         <div class="btn-group full-width">
                             <button type="submit" class="btn btn-primary" id="poCreationSubmitBtn">${isEdit ? 'Save Changes to PO →' : 'Generate &amp; Share PO(s) →'}</button>
-                            <button type="button" class="btn btn-secondary" onclick="app.showView('approvals')">Cancel</button>
+                            <button type="button" class="btn btn-secondary" onclick="app.goBack('approvals')">Cancel</button>
                         </div>
                     </form>`;
 
@@ -6557,7 +6656,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
 
                         <div class="btn-group full-width">
                             <button type="submit" class="btn btn-primary" id="procurementSubmitBtn">Confirm Receipt & Forward to Finance →</button>
-                            <button type="button" class="btn btn-secondary" onclick="app.showView('approvals')">Cancel</button>
+                            <button type="button" class="btn btn-secondary" onclick="app.goBack('approvals')">Cancel</button>
                         </div>
                     </form>`;
             },
@@ -6946,8 +7045,8 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                         ${this._cnOwnerEditPanel(cn)}
                         <div class="btn-group full-width" style="flex-wrap:wrap;gap:8px;">
                             ${(this.data.roles[this.currentUser] || 'staff') === 'staff'
-                                ? `<button class="btn btn-primary" onclick="app.showView('dashboard')">← Back to Dashboard</button>`
-                                : `<button class="btn btn-primary" onclick="app._nextMode=null;app.showView('approvals')">← Back to Approvals</button>`
+                                ? `<button class="btn btn-primary" onclick="app.goBack('dashboard')">← Back</button>`
+                                : `<button class="btn btn-primary" onclick="app.goBack('approvals')">← Back</button>`
                             }
                             ${(() => {
                                 const myRole = this.data.roles[this.currentUser] || 'staff';
@@ -9750,7 +9849,7 @@ ${ppSection}
                     <div class="header" style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
                         <div><h2>📋 ${escHtml(p.ref)}</h2><p>${escHtml(p.title)} · ${escHtml(p.project_code)}</p></div>
                         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                            <button class="btn btn-secondary" onclick="app.showView('procPlans')">← All plans</button>
+                            <button class="btn btn-secondary" onclick="app.goBack('procPlans')">← Back</button>
                             <button class="btn btn-secondary" onclick="app.printProcPlan('${escHtml(p.ref)}')">🖨 Print</button></div>
                     </div>
                     ${p.status === 'returned' ? `<div style="background:#FFF3E0;border-left:4px solid #E65100;padding:10px 14px;border-radius:8px;margin-bottom:16px;font-size:13px;"><b>Sent back by ${escHtml(p.returned_by || '')}:</b> ${escHtml(p.return_reason || '')}</div>` : ''}
@@ -10425,7 +10524,7 @@ ${ppSection}
                 content.innerHTML = `
                     <div class="header" style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap;">
                         <div><h2>🚗 ${escHtml(r.ref)}</h2><p>${escHtml(r.purpose)}${r.destination ? ' · 📍 ' + escHtml(r.destination) : ''}</p></div>
-                        <button class="btn btn-secondary" onclick="app.showView('fleet')">← Fleet</button></div>
+                        <button class="btn btn-secondary" onclick="app.goBack('fleet')">← Back</button></div>
                     ${r.status === 'rejected' && r.decision_note ? `<div style="background:#FFEBEE;border-left:4px solid #B91C1C;padding:10px 14px;border-radius:8px;margin-bottom:14px;font-size:13px;"><b>${escHtml(r.decided_by || '')}:</b> ${escHtml(r.decision_note)}</div>` : ''}
                     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;">
                         ${kv('Status', this._frChip(r.status, r))}${kv('Requested by', escHtml(r.requested_by))}${kv('Project charged', escHtml(r.project_code))}
@@ -10905,7 +11004,7 @@ ${ppSection}
                         <button class="btn btn-secondary" style="margin-top:8px;color:#991B1B;" onclick="app._staffDo('archive',${i})">🗄 Archive (stop FMS sign-in)</button></div>`);
                 } else if (p.i_boed) actions.push(`<button class="btn btn-secondary" onclick="app._staffDo('restore',${i})">↩ Restore</button>`);
                 content.innerHTML = `
-                    <div class="header"><button class="btn btn-secondary" style="font-size:12px;margin-bottom:8px;" onclick="app.renderStaffAdmin(null,${this._staffArch})">← Staff</button>
+                    <div class="header"><button class="btn btn-secondary" style="font-size:12px;margin-bottom:8px;" onclick="app.goBack('staffadmin')">← Back</button>
                         <h2>${escHtml(p.name)}</h2><p>${escHtml(p.role || '')} · ${escHtml(p.email || '')}${p.is_active === false ? ' · Archived' : ''}</p></div>
                     ${p.archive_note ? `<div style="background:#F3F4F6;border-radius:10px;padding:12px 16px;margin-bottom:14px;font-size:13px;">${escHtml(p.archive_note)}</div>` : ''}
                     <h3 style="margin:6px 0;">Still open in the FMS (${open.length})</h3>
@@ -10929,7 +11028,7 @@ ${ppSection}
             },
             openAddStaff() {
                 const content = document.getElementById('mainContent'), inp = 'width:100%;padding:10px;border:1px solid var(--border);border-radius:8px;box-sizing:border-box;';
-                content.innerHTML = `<div class="header"><button class="btn btn-secondary" style="font-size:12px;margin-bottom:8px;" onclick="app.renderStaffAdmin()">← Staff</button>
+                content.innerHTML = `<div class="header"><button class="btn btn-secondary" style="font-size:12px;margin-bottom:8px;" onclick="app.goBack('staffadmin')">← Back</button>
                     <h2>Add staff to the FMS</h2><p>Creates their FMS sign-in with a staff role. Finance, Procurement, BO and other roles are still given by the administrator.</p></div>
                     <div id="addStaffBox" style="background:#fff;border:1px solid var(--border);border-radius:12px;padding:18px;max-width:560px;">
                         <label style="font-size:12px;font-weight:600;">Full name * (as it should appear on concept notes)</label><input id="asName" style="${inp}">
@@ -11090,7 +11189,7 @@ ${ppSection}
                 const canTick = this._saPayOfficer() && ['repaying', 'repaid'].includes(a.status);
                 content.innerHTML = `
                     <div class="header" style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;"><div><h2>💵 ${escHtml(a.ref)}</h2><p>Salary advance for <b>${escHtml(a.staff_name)}</b> · ${this._saChip(a.status)}</p></div>
-                        <div style="display:flex;gap:8px;"><button class="btn btn-secondary" onclick="app.printSalaryAdvance()">🖨 Print forms</button><button class="btn btn-secondary" onclick="app.renderSalaryAdvances()">← Back</button></div></div>
+                        <div style="display:flex;gap:8px;"><button class="btn btn-secondary" onclick="app.printSalaryAdvance()">🖨 Print forms</button><button class="btn btn-secondary" onclick="app.goBack('salaryAdvance')">← Back</button></div></div>
                     ${a.status === 'declined' ? `<div style="background:#FEE2E2;border:1px solid #FCA5A5;border-radius:10px;padding:12px 16px;margin-bottom:16px;color:#991B1B;"><b>Declined by ${escHtml(a.declined_by || '')}:</b> ${escHtml(a.decline_reason || '')}<div style="font-size:12px;margin-top:4px;">You may appeal in writing to the Executive Director within 7 working days.</div></div>` : ''}
                     <h3 style="font-family:'Plus Jakarta Sans',sans-serif;margin:0 0 8px;">Appendix A · Request</h3>
                     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:12px;">
@@ -11197,7 +11296,7 @@ ${ppSection}
                 const { data, error } = await supabaseClient.rpc('salary_advance_netpay_list');
                 if (error) { alert(error.message); return; }
                 this._saNetRows = data || [];
-                content.innerHTML = `<div class="header" style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;"><div><h2>Net pay on record</h2><p>The salary advance limits are worked out from each person's net monthly salary. Enter it here, or leave it blank to use the amount on the last paid payroll. Only the payroll officers see this page.</p></div><button class="btn btn-secondary" onclick="app.renderSalaryAdvances()">← Back</button></div>
+                content.innerHTML = `<div class="header" style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;"><div><h2>Net pay on record</h2><p>The salary advance limits are worked out from each person's net monthly salary. Enter it here, or leave it blank to use the amount on the last paid payroll. Only the payroll officers see this page.</p></div><button class="btn btn-secondary" onclick="app.goBack('salaryAdvance')">← Back</button></div>
                     <div class="table-container"><table><thead><tr><th>Staff</th><th style="text-align:right;">From last paid payroll</th><th>Net pay set here (₦)</th><th></th></tr></thead><tbody>
                     ${(data || []).map((r, i) => `<tr><td>${escHtml(r.name)}</td><td style="text-align:right;">${r.from_payroll ? this._money(r.from_payroll) : '<span style="color:#999;">No match</span>'}</td>
                         <td><input id="saNp${i}" type="number" min="0" step="1000" value="${r.net_pay || ''}" style="width:150px;padding:6px;border:1px solid #ccc;border-radius:6px;"></td>
@@ -11535,7 +11634,7 @@ ${ppSection}
                         <div style="display:flex;gap:6px;flex-wrap:wrap;">
                             ${adm ? `<button class="btn btn-secondary" style="font-size:12px;" onclick="app._prBankFile()">⬇ Bank file</button>${r.voucher_file ? `<button class="btn btn-secondary" style="font-size:12px;" onclick="app.downloadFile(app._prView.voucher_file, app._prView.voucher_name)">⬇ Uploaded voucher</button>` : ''}` : ''}
                             <button class="btn btn-secondary" style="font-size:12px;" onclick="app._prPrint()">🖨 Print</button>
-                            <button class="btn btn-secondary" style="font-size:12px;" onclick="app.renderPayroll()">← Payroll</button></div></div>
+                            <button class="btn btn-secondary" style="font-size:12px;" onclick="app.goBack('payroll')">← Back</button></div></div>
                     ${r.status === 'returned' && r.decision_note ? `<div style="background:#FEE2E2;border:1px solid #FCA5A5;border-radius:10px;padding:12px 16px;margin-bottom:16px;"><b>Returned by ${escHtml(r.decided_by || '')}:</b> ${escHtml(r.decision_note)}</div>` : ''}
                     ${r.post_note ? `<div style="background:#FEE2E2;border:1px solid #FCA5A5;border-radius:10px;padding:12px 16px;margin-bottom:16px;">⚠ ${escHtml(r.post_note)}. See the charges below.</div>` : ''}
                     ${acts}
