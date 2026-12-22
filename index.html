@@ -1081,7 +1081,7 @@
                 const verifiedEmail = data && data.user && data.user.email;
                 if (error || !verifiedEmail) return null;
 
-                const profile = await this._pmsProfileByEmail(verifiedEmail);
+                const profile = await this._pmsProfileByEmail(verifiedEmail, accessToken);
                 if (!profile || !profile.name) return null;
 
                 const verifiedUser = {
@@ -1098,10 +1098,10 @@
             // on file for this email. This is a DB read, not a browser
             // read — the caller passes in an email that was just proven
             // genuine by getUser() above, not anything from localStorage.
-            async _pmsProfileByEmail(email) {
+            async _pmsProfileByEmail(email, token) {
                 try {
                     const r = await fetch(`${PMS_AUTH_URL}/rest/v1/users?email=eq.${encodeURIComponent(email.toLowerCase())}&select=name,role`, {
-                        headers: { apikey: PMS_ANON_KEY, Authorization: `Bearer ${PMS_ANON_KEY}` }
+                        headers: { apikey: PMS_ANON_KEY, Authorization: `Bearer ${token || PMS_ANON_KEY}` }
                     });
                     if (!r.ok) return null;
                     const rows = await r.json();
@@ -10392,13 +10392,16 @@ ${retSigBlocks ? `<div style="margin-top:6px;font-size:11px;font-weight:700;text
             },
             // The signed-in person's own trips on the Staff Portal (their portal sign-in is reused)
             async _pmsCall(path, opts) {
-                // Same way the Staff Portal itself reads and writes its data (its public key).
-                // Using the person's own sign-in token here returned nothing, because the
-                // Staff Portal's tables only answer to that key.
+                // Same way the Staff Portal itself reads and writes its data: under the
+                // person's own Staff Portal sign-in.
                 let u = null; try { u = JSON.parse(localStorage.getItem('pms_user') || 'null'); } catch (e) {}
                 if (!u || !u.email) throw new Error('Open the FMS from the Staff Portal to link a trip.');
-                const r = await fetch(`${PMS_AUTH_URL}/rest/v1/${path}`, { ...(opts || {}), headers: { apikey: PMS_ANON_KEY, Authorization: `Bearer ${PMS_ANON_KEY}`, 'Content-Type': 'application/json', ...((opts && opts.headers) || {}) } });
-                if (!r.ok) throw new Error('The Staff Portal did not answer (' + r.status + ').');
+                let tk = null;
+                try { const { data } = await pmsAuthClient.auth.getSession(); if (data && data.session) tk = data.session.access_token; } catch (e) {}
+                if (!tk) tk = u.access_token;
+                if (!tk) throw new Error('Your Staff Portal sign-in has ended. Sign in to the Staff Portal again, then come back here.');
+                const r = await fetch(`${PMS_AUTH_URL}/rest/v1/${path}`, { ...(opts || {}), headers: { apikey: PMS_ANON_KEY, Authorization: `Bearer ${tk}`, 'Content-Type': 'application/json', ...((opts && opts.headers) || {}) } });
+                if (!r.ok) throw new Error(r.status === 401 ? 'Your Staff Portal sign-in has ended. Sign in to the Staff Portal again, then come back here.' : 'The Staff Portal did not answer (' + r.status + ').');
                 return r.status === 204 ? null : r.json();
             },
             async _loadPortalTrips(ref) {
