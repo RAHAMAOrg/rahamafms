@@ -4769,6 +4769,8 @@
                 const actReportInput = document.getElementById('activityReportFile');
                 const actReportFile = actReportInput?.files[0];
                 if (actReportInput && !actReportFile) { alert('Upload the activity report. It is required for every retirement.'); return; }
+                const retSig = await this._showSignaturePad('Retirement Declaration', `I, ${this.currentUser}, confirm that ₦${actualSpent.toLocaleString()} was spent as listed in this retirement of payment ${formData.get('paymentRef')}, that the attached documents are genuine, and that ₦${amountReturned.toLocaleString()} is the amount to return.`);
+                if (!retSig) return;   // cancelled: nothing is sent
                 let receiptFileData = null, invoiceFileData = null, actReportData = null;
                 // Lock the button BEFORE uploading. Without this, a second tap on a
                 // slow connection re-uploads the same files and creates duplicates.
@@ -4834,6 +4836,7 @@
         savedRetirement = data[0];
         this.data.retirements.unshift(savedRetirement);
     }
+    await this._saveRetSignature([savedRetirement], retSig);
     this.clearCache();
                     // Notify Finance and BO that a retirement needs review
                     const financeUsers = Object.entries(this.data.roles).filter(([,r]) => r === 'finance').map(([n]) => n);
@@ -8645,7 +8648,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     const imgEl = sig && sig.signatureData
                         ? `<img src="${sig.signatureData}" style="height:55px;display:block;margin-top:4px;border-bottom:1px solid #333;max-width:260px;">`
                         : `<div style="height:55px;border-bottom:1px dashed #bbb;width:200px;margin-top:4px;"></div>`;
-                    return `<div style="background:#f9f9f9;border:1px solid #e0e0e0;border-radius:8px;padding:12px 16px;min-width:180px;flex:1;">
+                    return `<div class="sigbox" style="background:#f9f9f9;border:1px solid #e0e0e0;border-radius:8px;padding:12px 16px;min-width:150px;flex:1;">
                         <div style="font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:#777;font-weight:700;">${label}</div>
                         <div style="font-weight:700;font-size:13px;margin-top:4px;">${name || 'Pending'}</div>
                         ${imgEl}
@@ -8743,8 +8746,28 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 };
                 const qaSection = qaFor(cn);
 
+                // Approval before the PO: ED above ₦1m, procurement committee above ₦5m, full committee above ₦15m
+                const committeeSection = (() => {
+                    const reg = allDocSigs.filter(x => x.docType === 'po_committee'); if (!cn.poCommitteeStatus && !reg.length) return '';
+                    const used = new Set(), H = t => `<h2 style="font-size:14px;border-bottom:2px solid #285B3C;padding-bottom:6px;margin-top:32px;color:#285B3C;">${t}</h2>`;
+                    const seats = cn.poCommitteeStatus ? this._committeeSeats(cn) : [];
+                    const boxes = seats.map(x => {
+                        const by = cn['poCommittee' + x + 'By'], g = by ? reg.filter(y => y.signerName === by && y.pageContext === 'po_committee_' + x.toLowerCase()).pop() : null;
+                        if (g) used.add(g.id); return sigBlock(this._committeeSeatName(x), g, by, cn['poCommittee' + x + 'At']);
+                    }).join('');
+                    const old = reg.filter(y => !used.has(y.id)), st = { pending: 'waiting for signatures', approved: 'approved', rejected: 'sent back to Procurement' }[cn.poCommitteeStatus] || '';
+                    return H('APPROVAL BEFORE THE PURCHASE ORDER') + (cn.poCommitteeStatus ? `<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:12px;">
+                        <div><div class="lbl">Approval needed</div><div class="val">${escHtml(this._poTierLabel(cn.poCommitteeTier))}</div></div>
+                        <div><div class="lbl">PO amount</div><div class="val">${money(cn.poCommitteeTotal)}</div>${Number(cn.poCommitteeCumulative || 0) > Number(cn.poCommitteeTotal || 0) + 0.01 ? `<div style="font-size:11px;color:#777;">All POs on this note: ${money(cn.poCommitteeCumulative)}</div>` : ''}</div>
+                        <div><div class="lbl">Sent by / result</div><div class="val">${escHtml(cn.poCommitteeRequestedBy || '—')} · ${st}</div></div></div>
+                        ${cn.sanctionsScreeningUrl ? `<div style="font-size:12px;margin-bottom:10px;">📎 <a href="${escHtml(cn.sanctionsScreeningUrl)}" target="_blank" rel="noopener">Sanctions screening</a></div>` : ''}
+                        <div class="keep" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px;">${boxes}</div>
+                        ${cn.poCommitteeStatus === 'rejected' ? `<div style="color:#B71C1C;font-size:12px;">Sent back by ${escHtml(cn.poCommitteeRejectedBy || '')}: ${escHtml(cn.poCommitteeRejectReason || '')}</div>` : ''}` : '')
+                        + (old.length ? '<div class="lbl" style="margin-top:8px;">Earlier approval signatures on this concept note</div><table><thead><tr><th>Signed as</th><th>Name</th><th>Date</th></tr></thead><tbody>' + old.map(y => { const k = String(y.pageContext || '').replace('po_committee_', ''); return `<tr><td>${escHtml(this._committeeSeatName(k.charAt(0).toUpperCase() + k.slice(1)))}</td><td>${escHtml(y.signerName || '')}</td><td>${fmtD(y.signedAt)}</td></tr>`; }).join('') + '</tbody></table>' : '');
+                })();
                 const procSection = cn.requiresProcurement === 'yes' ? `
                 ${qaSection}
+                ${committeeSection}
                 <h2 style="font-size:14px;border-bottom:2px solid #285B3C;padding-bottom:6px;margin-top:32px;color:#285B3C;">PURCHASE ORDER</h2>
                 <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:12px;">
                     <div><div class="lbl">PO Number</div><div class="val">${cn.poNumber||'PENDING'}</div></div>
@@ -8756,8 +8779,8 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 </div>
                 ${cn.procurementInvoiceUrl ? `<div style="margin-bottom:6px;"><span style="background:#E3F2FD;color:#0D47A1;padding:4px 10px;border-radius:6px;font-size:12px;font-weight:600;">🧾 Invoice: <a href="${cn.procurementInvoiceUrl}" target="_blank">${cn.procurementInvoiceName||'Download'}</a></span></div>` : ''}
                 ${cn.procurementReceiptUrl ? `<div style="margin-bottom:12px;"><span style="background:#E8F5E9;color:#1B5E20;padding:4px 10px;border-radius:6px;font-size:12px;font-weight:600;">📎 Receipt: <a href="${cn.procurementReceiptUrl}" target="_blank">${cn.procurementReceiptName||'Download'}</a></span></div>` : ''}
-                <div style="margin-bottom:6px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#555;">PO Signing Chain</div>
-                <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:24px;">
+                <div style="break-after:avoid;page-break-after:avoid;margin-bottom:6px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#555;">PO Signing Chain</div>
+                <div class="keep" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:24px;">
                     ${sigBlock('1. Staff (Requester)', poStaffSig, cn.staffName, null)}
                     ${(() => {
                         // Label the box by who actually signed, not by whether the note went to the ED:
@@ -8768,6 +8791,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                         return sigBlock(edSigned ? '2. Executive Director' : '2. Budget Owner', poBoSig, fbName, poRounds.length ? null : cn.budgetOwnerSignedAt);
                     })()}
                     ${sigBlock('3. Finance', poFinSig, null, null)}
+                    ${(() => { const g = poSigs.filter(s => s.pageContext === 'procurement_po').pop(); return g ? sigBlock('Raised by (Procurement)', g) : ''; })()}
                 </div>
                 <h2 style="font-size:14px;border-bottom:2px solid #285B3C;padding-bottom:6px;margin-top:8px;color:#285B3C;">GRR — Goods/Services Receiving Report</h2>
                 <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:12px;">
@@ -8775,7 +8799,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     <div><div class="lbl">Items Supplied</div><div class="val">${escHtml(cn.vendorItemsSupplied||'—')}</div></div>
                     <div><div class="lbl">Vendor Address</div><div class="val">${escHtml(cn.vendorAddress||'—')}</div></div>
                 </div>
-                <div style="margin-bottom:6px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#555;">GRR Signing Chain</div>
+                <div style="break-after:avoid;page-break-after:avoid;margin-bottom:6px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#555;">GRR Signing Chain</div>
                 <div style="display:flex;gap:10px;flex-wrap:wrap;">
                     ${sigBlock('1. Procurement (Received)', grrProcSig, cn.approvedBy && cn.requiresProcurement === 'yes' ? cn.approvedBy : null, cn.procurementComplete||null)}
                     ${sigBlock('2. Programme Staff (Verified)', grrStaffSig, cn.staffName, null)}
@@ -8795,7 +8819,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     <tr><th colspan="4">${p.refNumber} &nbsp;·&nbsp; ${money(p.amount)} &nbsp;<span style="background:${p.status==='paid'?'#E3F2FD':'#FFF3E0'};color:${p.status==='paid'?'#0D47A1':'#E65100'};padding:1px 8px;border-radius:8px;font-size:10px;">${(p.status||'').toUpperCase()}</span></th></tr>
                     ${kv([['Staff', escHtml(p.staffName||'—')], ['Requested', fmtD(p.requestDate)],
                           ['Method', escHtml(p.paymentMethod||'—')], ['Account', escHtml(p.accountName||'—') + '<br>' + escHtml(p.accountNumber||'') + (p.bankName ? ' · ' + escHtml(p.bankName) : '')],
-                          ['Reviewed by', who(p.reviewedBy, p.reviewedAt)], ['Approved by', who(p.financeApprovedBy, p.financeApprovedAt)],
+                          ['Reviewed by', who(p.reviewedBy, p.reviewedAt)], ...(p.financeApprovedBy ? [['Approved by', who(p.financeApprovedBy, p.financeApprovedAt)]] : []),
                           ['Authorised / paid by', who(p.processedBy, p.paidDate)], ['Bank reconciliation', p.bankReconciled ? '<span style="color:#1B5E20;font-weight:600;">✓ Reconciled</span>' + (p.reconciledBy ? ' (' + escHtml(p.reconciledBy) + ')' : '') : '<span style="color:#999;">Pending</span>']])}
                     ${p.justification ? `<tr><td class="k">Justification</td><td colspan="3" style="white-space:pre-wrap;">${escHtml(p.justification)}</td></tr>` : ''}
                     ${p.rejectionReason ? `<tr><td class="k">Rejection reason</td><td colspan="3" style="color:#B71C1C;white-space:pre-wrap;">${escHtml(p.rejectionReason)}${p.rejectedBy ? ' — ' + escHtml(p.rejectedBy) + (p.rejectedDate ? ', ' + fmtD(p.rejectedDate) : '') : ''}</td></tr>` : ''}
@@ -8825,7 +8849,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 const retOf = p => retirements.filter(r => r.paymentRef === p.refNumber);
                 const needsRet = p => this._isStaffAdvance(p) || p.retirementresponsibility === 'procurement';
                 const good = retirements.filter(r => r.status !== 'rejected');
-                const retSummary = paidPays.length ? '<table><thead><tr><th>Payment</th><th>Paid to / by</th><th style="text-align:right;">Paid</th><th style="text-align:right;">Spent</th><th style="text-align:right;">Returned</th><th>Retirement</th></tr></thead><tbody>'
+                const retSummary = paidPays.length ? '<table class="keep"><thead><tr><th>Payment</th><th>Paid to / by</th><th style="text-align:right;">Paid</th><th style="text-align:right;">Spent</th><th style="text-align:right;">Returned</th><th>Retirement</th></tr></thead><tbody>'
                     + paidPays.map(p => {
                         const rs = retOf(p), ok = rs.filter(r => r.status !== 'rejected'), spent = ok.reduce((t, r) => t + Number(r.actualSpent || 0), 0), back = ok.reduce((t, r) => t + Number(r.amountReturned || 0), 0);
                         const st = ok.length ? ok.map(r => escHtml(r.refNumber) + ': ' + ({ approved: 'approved', pending: 'waiting for Finance review', reviewed: 'waiting for final approval', finance_approved: 'waiting for final approval' }[r.status] || escHtml(r.status || ''))).join('<br>')
@@ -8850,7 +8874,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     <tr><td class="k">Documents</td><td colspan="3">${this._retDocLinks(r) || '<span style="color:#B71C1C;">No receipt or report attached</span>'}</td></tr>
                     ${r.status === 'rejected' ? `<tr><td class="k">Rejected</td><td colspan="3" style="color:#B71C1C;white-space:pre-wrap;">${escHtml([r.rejectedBy, r.rejectedDate ? fmtD(r.rejectedDate) : ''].filter(Boolean).join(', '))}${r.rejectionReason ? ': ' + escHtml(r.rejectionReason) : ''}</td></tr>` : ''}
                 </table>
-                <div style="display:flex;gap:10px;flex-wrap:wrap;margin:8px 0 18px;page-break-inside:avoid;">${steps.length ? steps.map(x => box(x.l, x.n, x.d, x.img)).join('') : '<span style="font-size:12px;color:#777;">Finance has not signed this retirement yet.</span>'}</div>`; }).join('');
+                <div style="display:flex;gap:10px;flex-wrap:wrap;margin:8px 0 18px;page-break-inside:avoid;">${(() => { const g = allDocSigs.filter(x => x.docRef === r.refNumber && x.pageContext === 'retirement_submitted').pop(); return g ? box('Retired by' + (g.signerRole === 'procurement' ? ' (Procurement)' : ' (Staff)'), g.signerName, g.signedAt, g.signatureData) : ''; })()}${steps.length ? steps.map(x => box(x.l, x.n, x.d, x.img)).join('') : '<span style="font-size:12px;color:#777;">Finance has not signed this retirement yet.</span>'}</div>`; }).join('');
 
                 const htmlContent = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
 <title>Dossier — ${cn.refNumber}</title>
@@ -8867,6 +8891,7 @@ th{background:#285B3C;color:#fff;padding:8px 10px;text-align:left;}
 td{padding:7px 10px;border-bottom:1px solid #e0e0e0;vertical-align:top;}
 tr:nth-child(even) td{background:#f9f9f9;}
 table.rec{margin-top:10px;table-layout:fixed;page-break-inside:avoid;}
+.sigbox,tr{break-inside:avoid;page-break-inside:avoid;}h2,h3,.lbl{break-after:avoid;page-break-after:avoid;}.keep{break-inside:avoid;page-break-inside:avoid;}
 table.rec th{font-size:12px;}
 table.rec td{background:#fff !important;font-size:12px;word-wrap:break-word;}
 table.rec td.k{width:17%;color:#555;font-size:11px;font-weight:700;background:#F4F7F5 !important;}
@@ -8918,7 +8943,7 @@ ${ppDetails && !ppRepeats ? `<div style="margin:14px 0;"><div class="lbl">Text o
   <div><div class="lbl">Sent to Procurement</div><div class="val">${fmtD(cn.sentToProcurement)}</div></div>
   <div><div class="lbl">Rejection Reason</div><div class="val" style="color:#B71C1C;">${escHtml(cn.rejectionReason||'—')}</div></div>
 </div>
-${cn.budgetOwnerSignatureData?`<div style="margin:8px 0 16px;"><div class="lbl">${(cn.forwardedToED || (this.data.roles || {})[cn.budgetOwnerApprovedBy || cn.approvedBy] === 'ed') ? 'Executive Director Signature' : 'Budget Owner Signature'}</div><img src="${cn.budgetOwnerSignatureData}" style="height:60px;border-bottom:1px solid #333;display:block;margin-top:4px;max-width:260px;"><div style="font-size:11px;color:#777;margin-top:3px;">${cn.budgetOwnerApprovedBy||cn.approvedBy||'Approver'} &mdash; ${fmtD(cn.budgetOwnerSignedAt)}</div></div>`:''}
+${cn.budgetOwnerSignatureData?`<div class="keep" style="margin:8px 0 16px;"><div class="lbl">${(cn.forwardedToED || (this.data.roles || {})[cn.budgetOwnerApprovedBy || cn.approvedBy] === 'ed') ? 'Executive Director Signature' : 'Budget Owner Signature'}</div><img src="${cn.budgetOwnerSignatureData}" style="height:60px;border-bottom:1px solid #333;display:block;margin-top:4px;max-width:260px;"><div style="font-size:11px;color:#777;margin-top:3px;">${cn.budgetOwnerApprovedBy||cn.approvedBy||'Approver'} &mdash; ${fmtD(cn.budgetOwnerSignedAt)}</div></div>`:''}
 ${reqSection}
 ${exceptionSection}
                 ${travelSection}
@@ -10264,6 +10289,12 @@ ${ppSection}
                 return [['Paid to vendors', this._money(t.paid)], ['Retired and approved', `<b style="color:#1B5E3A;">${this._money(t.retired)}</b>`], ['Retirement with Finance', this._money(t.fin)], ['Still to retire', `<b style="color:${t.un > 0 ? '#A61B1B' : '#1B5E3A'};">${this._money(t.un)}</b>`]];
             },
             // ───────────── Procurement: retire several payments together ─────────────
+            // The declaration of the person who retires: staff for their advance, Procurement for vendor payments
+            async _saveRetSignature(rets, sig) {
+                const { error } = await supabaseClient.from('document_signatures').insert(rets.map(x => ({ docRef: x.refNumber, docType: 'retirement', relatedRef: x.paymentRef || x.refNumber, signerName: this.currentUser,
+                    signerRole: this.getUserRole(), signatureData: sig, signedAt: new Date().toISOString(), pageContext: 'retirement_submitted' })));
+                if (error) alert('The retirement was sent, but your signature could not be saved: ' + error.message);
+            },
             // Spending lines of a retirement as a table, then any other text. d = true inside a downloaded dossier
             _retSpendHtml(r, d) {
                 const RE = /^\s*(?:\d+\.\s*)?(.+?):\s*₦\s*([\d,.]+)\s*×\s*([\d,.]+)\s*=\s*₦\s*([\d,.]+)\s*$/, num = v => parseFloat(String(v).replace(/,/g, '')) || 0, N = v => '₦' + Number(v || 0).toLocaleString(undefined, { maximumFractionDigits: 2 });
@@ -10350,7 +10381,10 @@ ${ppSection}
                 const note = this._fVal('grNote'), diff = s.filter(x => Math.abs(x.paid - x.spent) > 0.005);
                 if (diff.length && note.length < 5) { alert('Spent and paid are different on ' + diff.length + ' item(s). Explain why in the note to Finance.'); document.getElementById('grNote').focus(); return; }
                 if (new Set(s.map(x => x.vendor)).size > 1 && !(await uiConfirm('You ticked items from more than one vendor. The same receipts will be attached to all of them. Continue?'))) return;
-                const btn = document.getElementById('grSend'); if (btn.disabled) return; btn.disabled = true; btn.textContent = 'Uploading…';
+                const btn = document.getElementById('grSend'); if (btn.disabled) return;
+                const retSig = await this._showSignaturePad('Retirement Declaration', `I, ${this.currentUser}, confirm that ₦${s.reduce((t, x) => t + x.spent, 0).toLocaleString()} was spent on the ${s.length} payment${s.length > 1 ? 's' : ''} in this retirement (${s.map(x => x.p.refNumber).join(', ')}) and that the attached documents are genuine.`);
+                if (!retSig || btn.disabled) return;
+                btn.disabled = true; btn.textContent = 'Uploading…';
                 try {
                     // Another officer may have retired one of these since the page opened
                     const { data: ex, error: exE } = await supabaseClient.from('retirements').select('id,refNumber,paymentRef,status').in('paymentRef', s.map(x => x.p.refNumber));
@@ -10374,6 +10408,7 @@ ${ppSection}
                     for (const r of recs.filter(r => r.old)) { const { data, error } = await supabaseClient.from('retirements').update(r.body).eq('id', r.old.id).select(); if (error) throw new Error((saved.length ? saved.length + ' saved, then stopped: ' : '') + error.message); saved.push(...data); }
                     saved.forEach(r => { const i = this.data.retirements.findIndex(q => q.id === r.id); if (i > -1) this.data.retirements[i] = r; else this.data.retirements.unshift(r); });
                     this.clearCache();
+                    await this._saveRetSignature(saved, retSig);
                     for (const r of saved) await this._logAudit('retirements', r.refNumber, 'retirement_submitted', `${N(r.actualSpent)} for ${r.paymentRef}${batch ? ', group ' + batch : ''}`);
                     for (const f of this._financeOfficersForStage('reviewer')) await this.createNotification(f, `${saved.length} procurement retirement${saved.length > 1 ? 's' : ''} (${N(s.reduce((a, x) => a + x.spent, 0))}) from ${this.currentUser} ${saved.length > 1 ? 'are' : 'is'} waiting for your review.`, 'info', saved[0].paymentRef);
                     alert(`${saved.length} retirement${saved.length > 1 ? 's' : ''} sent to Finance.`); this.showView('dashboard');
