@@ -705,6 +705,7 @@
                 <li><button id="budgetLogBtn" onclick="app.showView('budgetLog')" data-view="budgetLog" style="display:none;">Budget changes</button></li>
                 <li><button id="reconciliationBtn" onclick="app.showView('reconciliation')" data-view="reconciliation" style="display:none;">🏦 Reconciliation</button></li>
                 <li><button id="donorPortalBtn" onclick="app.showView('donorPortal')" data-view="donorPortal" style="display:none;">🌍 Donor Portal</button></li>
+                <li><button id="problemsBtn" onclick="app.showView('problems')" data-view="problems" style="display:none;">⚠️ System Problems</button></li>
                 <li><button id="superAdminBtn" onclick="app.showView('superAdmin')" data-view="superAdmin" style="display:none;">👁 System Overview</button></li>
                 <li class="nav-group">Account</li>
                 <li><button onclick="app.showView('settings')" data-view="settings">Settings</button></li>
@@ -740,6 +741,98 @@
     </script>
     
     <script>
+        // ───────────── Messages on the page (instead of browser pop-ups) and the problem log ─────────────
+        // uiSay: a short note slides in at the top; a long one or a failure opens as a box to close.
+        // uiConfirm → true/false. uiPrompt → the text, or null when cancelled. Boxes wait for each other.
+        const _uiFail = /\b(error|could not|couldn't|cannot be|failed|not allowed|permission denied|violates|schema cache|does not exist|timed? ?out|network)\b/i;
+        let _uiQueue = Promise.resolve();
+        function _uiStyle() {
+            if (document.getElementById('uiMsgCss')) return;
+            const s = document.createElement('style'); s.id = 'uiMsgCss';
+            s.textContent = `.ui-ov{position:fixed;inset:0;background:rgba(17,24,39,.5);z-index:40000;display:flex;align-items:center;justify-content:center;padding:16px;}
+                .ui-box{background:#fff;color:#1f2937;border-radius:14px;width:100%;max-width:460px;max-height:86vh;display:flex;flex-direction:column;box-shadow:0 20px 50px rgba(0,0,0,.25);border-top:5px solid #285B3C;font-family:inherit;}
+                .ui-box.bad{border-top-color:#B42318;}.ui-txt{padding:20px 20px 8px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;line-height:1.5;}
+                .ui-txt b{font-weight:600;}.ui-in{margin:8px 20px 0;padding:10px 12px;border:1.5px solid #cbd5e1;border-radius:9px;font:inherit;font-size:16px;resize:vertical;color:#1f2937;background:#fff;}
+                .ui-in:focus{outline:2px solid #285B3C;outline-offset:1px;}.ui-act{display:flex;justify-content:flex-end;gap:10px;padding:16px 20px 18px;flex-wrap:wrap;}
+                .ui-act button{min-height:44px;padding:0 20px;border-radius:9px;font:inherit;font-weight:600;font-size:15px;cursor:pointer;border:1.5px solid #cbd5e1;background:#fff;color:#1f2937;}
+                .ui-act button.go{background:#285B3C;border-color:#285B3C;color:#fff;}.ui-act button:focus-visible,.ui-toast button:focus-visible{outline:3px solid #C9A227;outline-offset:2px;}
+                .ui-toasts{position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:41000;display:flex;flex-direction:column;gap:8px;width:min(460px,calc(100vw - 24px));pointer-events:none;}
+                .ui-toast{pointer-events:auto;background:#1F3D2B;color:#fff;border-radius:11px;padding:12px 8px 12px 16px;display:flex;align-items:center;gap:10px;font-size:15px;line-height:1.4;border:1px solid rgba(255,255,255,.35);box-shadow:0 8px 24px rgba(0,0,0,.35);font-family:inherit;overflow-wrap:anywhere;}
+                .ui-toast span{flex:1;}.ui-toast button{background:none;border:0;color:#fff;font-size:18px;min-width:40px;min-height:36px;cursor:pointer;}`;
+            document.head.appendChild(s);
+        }
+        function _uiBox(text, kind, def) {
+            const run = () => new Promise(done => {
+                _uiStyle();
+                const before = document.activeElement, ov = document.createElement('div'); ov.className = 'ui-ov'; ov.setAttribute('role', kind === 'say' ? 'alertdialog' : 'dialog'); ov.setAttribute('aria-modal', 'true');
+                const box = document.createElement('div'); box.className = 'ui-box' + (kind === 'say' && _uiFail.test(text) ? ' bad' : '');
+                const t = document.createElement('div'); t.className = 'ui-txt'; t.id = 'uiTxt'; { const n = text.indexOf('\n'); if (n > 0) { const h = document.createElement('b'); h.textContent = text.slice(0, n); t.append(h, text.slice(n)); } else t.textContent = text; } ov.setAttribute('aria-labelledby', 'uiTxt'); box.appendChild(t);
+                let inp = null;
+                if (kind === 'prompt') { inp = document.createElement('textarea'); inp.className = 'ui-in'; inp.rows = 2; inp.value = def == null ? '' : String(def); inp.setAttribute('aria-labelledby', 'uiTxt'); box.appendChild(inp); }
+                const act = document.createElement('div'); act.className = 'ui-act'; box.appendChild(act); ov.appendChild(box);
+                const end = v => { document.removeEventListener('keydown', key, true); ov.remove(); try { before && before.focus && before.focus({ preventScroll: true }); } catch (e) {} done(v); };
+                const btn = (label, cls, v) => { const b = document.createElement('button'); b.type = 'button'; b.className = cls; b.textContent = label; b.onclick = () => end(v()); act.appendChild(b); return b; };
+                const no = kind === 'prompt' ? null : false;
+                if (kind !== 'say') btn('Cancel', '', () => no);
+                const go = btn(kind === 'say' ? 'Close' : 'OK', 'go', () => kind === 'prompt' ? inp.value : true);
+                const key = e => {
+                    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(kind === 'say' ? true : no); }
+                    else if (e.key === 'Enter' && inp && e.target === inp && !e.shiftKey && !matchMedia('(pointer: coarse)').matches) { e.preventDefault(); end(inp.value); }
+                    else if (e.key === 'Tab') { const f = [inp, ...act.children].filter(Boolean), i = f.indexOf(document.activeElement); e.preventDefault(); f[(i + (e.shiftKey ? f.length - 1 : 1)) % f.length].focus(); }
+                };
+                document.addEventListener('keydown', key, true);
+                document.body.appendChild(ov); (inp || go).focus(); if (inp) inp.select();
+            });
+            const p = _uiQueue.then(run); _uiQueue = p.catch(() => {}); return p;
+        }
+        function _uiToast(text) {
+            _uiStyle();
+            let w = document.getElementById('uiToasts'); if (!w) { w = document.createElement('div'); w.id = 'uiToasts'; w.className = 'ui-toasts'; w.setAttribute('role', 'status'); w.setAttribute('aria-live', 'polite'); document.body.appendChild(w); }
+            document.body.appendChild(w);
+            while (w.children.length > 2) w.firstChild.remove();
+            const d = document.createElement('div'); d.className = 'ui-toast'; const s = document.createElement('span'); s.textContent = text; const b = document.createElement('button'); b.type = 'button'; b.textContent = '✕'; b.setAttribute('aria-label', 'Close message');
+            d.append(s, b); w.appendChild(d); let to; const off = () => d.remove(), go = () => { to = setTimeout(off, 5000 + text.length * 40); };
+            b.onclick = off; d.onmouseenter = () => clearTimeout(to); d.onmouseleave = go; go();
+        }
+        function uiSay(msg, box) {
+            const t = String(msg == null ? '' : msg).trim(), fail = _uiFail.test(t);
+            if (fail) logProblem('message', t);
+            if (box || fail || t.length > 120 || t.includes('\n')) return _uiBox(t, 'say');
+            _uiToast(t); return Promise.resolve(true);
+        }
+        const uiConfirm = msg => _uiBox(String(msg), 'confirm');
+        const uiPrompt = (msg, def) => _uiBox(String(msg), 'prompt', def);
+        window.alert = m => { uiSay(m); };
+
+        // What failed goes to a log that only the Budget Owner and the ED can open. Never what was typed.
+        const _logSeen = {};
+        function logProblem(what, message) {
+            try {
+                if (typeof app === 'undefined' || !app.currentUser || typeof supabaseClient === 'undefined' || !supabaseClient) return;
+                const msg = String(message || '').replace(/\s+/g, ' ').slice(0, 300), k = what + msg; if (!msg || /ResizeObserver|AbortError|Script error/i.test(msg)) return;
+                if (_logSeen[k] && Date.now() - _logSeen[k] < 600000) return; _logSeen[k] = Date.now();
+                if (Object.keys(_logSeen).length > 40) return;
+                const page = (document.querySelector('#mainContent h1,#mainContent h2') || {}).textContent || '';
+                Promise.resolve(supabaseClient.rpc('fms_log_problem', { p_what: String(what).slice(0, 120), p_message: msg, p_page: page.trim().slice(0, 80), p_device: navigator.userAgent.slice(0, 160) })).catch(() => {});
+            } catch (e) {}
+        }
+        window.addEventListener('error', e => { if (e.message) logProblem('page', e.message + (e.lineno ? ' (line ' + e.lineno + ')' : '')); });
+        window.addEventListener('unhandledrejection', e => logProblem('page', (e.reason && e.reason.message) || e.reason));
+        // Requests the database refused, including those the page carries on without mentioning
+        { const base = window.fetch.bind(window);
+          window.fetch = async (...a) => {
+            const r = await base(...a);
+            try {
+                const u = String((a[0] && a[0].url) || a[0]);
+                if (!r.ok && u.includes('/rest/v1/') && !u.includes('fms_log_problem') && r.status !== 406) {
+                    const what = u.split('/rest/v1/')[1].split('?')[0];
+                    r.clone().json().then(j => logProblem(what, (j && j.message) || 'HTTP ' + r.status)).catch(() => logProblem(what, 'HTTP ' + r.status));
+                }
+            } catch (e) {}
+            return r;
+          }; }
+
+
         const SUPABASE_URL = "https://sqygmoxpegbfxddglhbx.supabase.co";
         const SUPABASE_ANON_KEY = "sb_publishable__nPBgo9IeeU4Mrk_ggEeTg_YEkWrB24";
         const STORAGE_BUCKET = 'fms-documents';
@@ -953,7 +1046,7 @@
                     user = await this._establishVerifiedSession(user);
                     if (!user) {
                         localStorage.removeItem('pms_user');
-                        alert('Your session could not be verified. Please sign in again through the Staff Portal.');
+                        await uiSay('Your session could not be verified. Please sign in again through the Staff Portal.', true);
                         window.location.href = 'https://rahamaorg.github.io/appraisal-system/';
                         return;
                     }
@@ -990,6 +1083,7 @@
                     { const sb = document.getElementById('staffAdminBtn'); if (sb) sb.style.display = ['budgetOwner', 'ed', 'finance', 'finance_manager'].includes(role) ? '' : 'none'; }
                     const auditBtn      = document.getElementById('auditTrailBtn');
                     const superBtn      = document.getElementById('superAdminBtn');
+                    { const pb = document.getElementById('problemsBtn'); if (pb) pb.style.display = ['budgetOwner', 'ed'].includes(this.getUserRole()) ? '' : 'none'; }
                     const quarterlyBtn  = document.getElementById('quarterlyReportBtn');
                     const reconcBtn     = document.getElementById('reconciliationBtn');
                     const donorBtn      = document.getElementById('donorPortalBtn');
@@ -1513,7 +1607,7 @@
                         // Online purchase: Procurement pays on the website with the RAHAMA card.
                         // Finance authorises the spend; no transfer, so no bank account.
                         const isOnlinePay = schedule.length > 0 && schedule.every(s => s.method === 'online_card');
-                        if (isOnlinePay && !confirm(`Authorise Procurement to pay ₦${payment.amount.toLocaleString()} online with the RAHAMA card?\n\n${schedule.map(s => `${s.vendor}: ₦${Number(s.amount||0).toLocaleString()} · ${s.website || ''}`).join('\n')}\n\nNo transfer is made. Procurement pays on the website and attaches the e-receipt.`)) return;
+                        if (isOnlinePay && !(await uiConfirm(`Authorise Procurement to pay ₦${payment.amount.toLocaleString()} online with the RAHAMA card?\n\n${schedule.map(s => `${s.vendor}: ₦${Number(s.amount||0).toLocaleString()} · ${s.website || ''}`).join('\n')}\n\nNo transfer is made. Procurement pays on the website and attaches the e-receipt.`))) return;
                         const badLines = isOnlinePay ? [] : schedule.filter(s => !s.accountName || !s.accountNumber || !s.bankName);
                         if (schedule.length === 0 || badLines.length > 0) {
                             alert('Error: Payment account details are missing for one or more vendors on this payment schedule.' +
@@ -1521,18 +1615,18 @@
                             return;
                         }
                         const lines = schedule.map(s => `${s.vendor} — ₦${Number(s.amount||0).toLocaleString()} (${s.accountName}, ${s.accountNumber}, ${s.bankName})`).join('\n');
-                        if (!isOnlinePay && !confirm(`Authorize payment of ₦${payment.amount.toLocaleString()} across ${schedule.length} vendor(s)?\n\n${lines}\n\nConfirm payment?`)) return;
+                        if (!isOnlinePay && !(await uiConfirm(`Authorize payment of ₦${payment.amount.toLocaleString()} across ${schedule.length} vendor(s)?\n\n${lines}\n\nConfirm payment?`))) return;
                     } else if (Number(payment.beneficiaryCount) > 0) {
                         const { data: bl, error: blErr } = await supabaseClient.from('payment_beneficiaries').select('full_name,bank_name,account_number,amount').eq('payment_ref', payment.refNumber).order('line_no');
                         if (blErr || !bl || bl.length !== Number(payment.beneficiaryCount)) { alert(`Beneficiary list incomplete or not accessible (${bl ? bl.length : 0} of ${payment.beneficiaryCount} found). Do not authorize until this is resolved.`); return; }
                         const bTot = bl.reduce((s, r) => s + Number(r.amount || 0), 0);
                         const preview = bl.slice(0, 8).map(r => `${r.full_name} — ₦${Number(r.amount).toLocaleString()} (${r.bank_name} ${r.account_number})`).join('\n') + (bl.length > 8 ? `\n…and ${bl.length - 8} more (use 👥 Beneficiaries to see all)` : '');
-                        if (!confirm(`Authorize batch payment of ₦${payment.amount.toLocaleString()} to ${bl.length} beneficiaries (list total ₦${bTot.toLocaleString()})?\n\n${preview}\n\nConfirm payment?`)) return;
+                        if (!(await uiConfirm(`Authorize batch payment of ₦${payment.amount.toLocaleString()} to ${bl.length} beneficiaries (list total ₦${bTot.toLocaleString()})?\n\n${preview}\n\nConfirm payment?`))) return;
                     } else if (payment.beneficiaryFileUrl) {
-                        if (!confirm(`Authorize batch payment of ₦${payment.amount.toLocaleString()}?\n\nBeneficiary file attached.\n\nConfirm payment?`)) return;
+                        if (!(await uiConfirm(`Authorize batch payment of ₦${payment.amount.toLocaleString()}?\n\nBeneficiary file attached.\n\nConfirm payment?`))) return;
                     } else {
                         if (!payment.accountName || !payment.accountNumber || !payment.bankName) { alert('Error: Account details not provided by staff member.'); return; }
-                        if (!confirm(`Authorize payment of ₦${payment.amount.toLocaleString()} to:\n\nAccount Name: ${payment.accountName}\nAccount Number: ${payment.accountNumber}\nBank: ${payment.bankName}\n\nConfirm payment?`)) return;
+                        if (!(await uiConfirm(`Authorize payment of ₦${payment.amount.toLocaleString()} to:\n\nAccount Name: ${payment.accountName}\nAccount Number: ${payment.accountNumber}\nBank: ${payment.bankName}\n\nConfirm payment?`))) return;
                     }
                 }
                 const sigData = await this._showSignaturePad(
@@ -1861,7 +1955,7 @@
                     const stay = () => { try { history.pushState({ fmsNav: this._navStack.length }, ''); } catch (x) {} };
                     const ov = [...document.body.children].reverse().find(x => { const s = getComputedStyle(x); return s.position === 'fixed' && s.display !== 'none' && s.visibility !== 'hidden' && x.offsetWidth >= innerWidth * 0.9 && x.offsetHeight >= innerHeight * 0.9; });
                     if (ov) { stay(); const b = [...ov.querySelectorAll('button')].find(x => /^(✕|×|✖|cancel|close|not now)/i.test(x.textContent.trim())); if (b) b.click(); return; }
-                    if (this._navTyped && !confirm('Leave this page? What you typed will be lost.')) { stay(); return; }
+                    if (this._navTyped) { stay(); uiConfirm('Leave this page? What you typed will be lost.').then(ok => { if (ok) { this._navTyped = false; this.goBack(); } }); return; }
                     this._navTo(this._navStack.length - 1, false, true);
                 });
             },
@@ -1883,7 +1977,7 @@
             },
             goBack(fallback) {
                 const c = document.getElementById('mainContent'), s = this._navStack || [];
-                if (this._navTyped && !confirm('Leave this page? What you typed will be lost.')) return;
+                if (this._navTyped) { uiConfirm('Leave this page? What you typed will be lost.').then(ok => { if (ok) { this._navTyped = false; this.goBack(fallback); } }); return; }
                 let i = s.length - 1; while (i >= 0 && s[i].nodes.some(n => n.nodeType === 1 && n.parentNode === c)) i--;
                 this._nextMode = null;
                 if (i < 0) return this.showView(fallback || 'dashboard');
@@ -1952,6 +2046,7 @@
                 setTimeout(() => {
                     switch(viewName) {
                         case 'dashboard': this.renderDashboard(content); break;
+                        case 'problems': this.renderProblems(content).catch(e => console.error(e)); break;
                         case 'auditTrail': this.renderAuditTrail(content).catch(e => console.error(e)); break;
                         case 'superAdmin': this.renderSuperAdminView(content).catch(e => console.error(e)); break;
                         case 'donorPortal': this.renderDonorPortal(content).catch(e => console.error(e)); break;
@@ -1992,12 +2087,12 @@
                     ['People and pay', [['staffadmin', 'Staff', 'Add staff, exit checks and archiving'], ['payroll', 'Payroll', 'Monthly salaries by project']]] ] },
                 reports: { title: 'Reports', sub: 'Budgets, reports and oversight', groups: [
                     ['Reports', [['reports', 'Reports and budget', 'Project budgets, spending and downloads'], ['quarterlyReport', 'Quarterly report', 'Quarter summary by project'], ['donorPortal', 'Donor portal', 'What donors can see']]],
-                    ['Oversight', [['superAdmin', 'System overview', 'Every record in the FMS, by type'], ['auditTrail', 'Audit trail', 'Who did what, and when'], ['exceptions', 'Exceptions', 'Records that broke a rule'], ['budgetLog', 'Budget changes', 'Every change to a budget line'], ['reconciliation', 'Reconciliation', 'Bank and cash reconciliation']]],
+                    ['Oversight', [['superAdmin', 'System overview', 'Every record in the FMS, by type'], ['auditTrail', 'Audit trail', 'Who did what, and when'], ['problems', 'System problems', 'What failed, for whom and when'], ['exceptions', 'Exceptions', 'Records that broke a rule'], ['budgetLog', 'Budget changes', 'Every change to a budget line'], ['reconciliation', 'Reconciliation', 'Bank and cash reconciliation']]],
                     ['Other tools', [['@tracker', 'Project tracker', 'Grants and project milestones'], ['@expense', 'Expense tracker', 'Every expense by project and budget line']]] ] }
             },
             _VIEW_SEC: { conceptNote: 'mywork', myConceptNotes: 'mywork', payment: 'mywork', retirement: 'mywork', salaryAdvance: 'mywork', secMywork: 'mywork', approvals: 'approvals',
                 fleet: 'ops', store: 'ops', staffadmin: 'ops', payroll: 'ops', procPlans: 'ops', secOps: 'ops',
-                reports: 'reports', quarterlyReport: 'reports', donorPortal: 'reports', superAdmin: 'reports', auditTrail: 'reports', exceptions: 'reports', budgetLog: 'reports', reconciliation: 'reports', secReports: 'reports' },
+                reports: 'reports', quarterlyReport: 'reports', donorPortal: 'reports', superAdmin: 'reports', auditTrail: 'reports', problems: 'reports', exceptions: 'reports', budgetLog: 'reports', reconciliation: 'reports', secReports: 'reports' },
             _markSection(viewName) {
                 const sec = this._VIEW_SEC[viewName];
                 document.querySelectorAll('#mainNav button').forEach(b => b.classList.toggle('active', (sec && b.dataset.sec === sec) || (!sec && b.dataset.view === viewName)));
@@ -2142,6 +2237,7 @@
                 quarterlyReport: '<path d="M21 12A9 9 0 1 1 12 3v9z"/><path d="M15 3.5A9 9 0 0 1 20.5 9H15z"/>',
                 reconciliation: '<path d="M3 10l9-6 9 6M5 10v9M19 10v9M9 10v9M15 10v9M3 21h18"/>',
                 donorPortal: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/>',
+                problems: '<path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17v.5"/>',
                 superAdmin: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
                 settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
                 key: '<circle cx="7.5" cy="15.5" r="4.5"/><path d="M10.7 12.3L21 2M16 7l3 3M18 5l2 2"/>',
@@ -2624,7 +2720,7 @@
             _FIND_KW: { salaryAdvance: 'salary advance loan early pay deduction', payroll: 'salary salaries pay staff monthly', fleet: 'vehicle car trip driver fuel odometer transport', store: 'items stock bulk release', reports: 'budget spending expense downloads burn',
                 procPlans: 'procurement plan po purchase', staffadmin: 'add staff exit access archive', retirement: 'retire receipts advance unretired', payment: 'pay request advance money',
                 conceptNote: 'cn activity budget plan new', myConceptNotes: 'cn my concept notes', exceptions: 'rule broken', budgetLog: 'budget change edit', auditTrail: 'history who did log',
-                superAdmin: 'all records overview system', quarterlyReport: 'quarter', donorPortal: 'donor', approvals: 'approve sign waiting pending', '@expense': 'expense tracker budget line', '@tracker': 'project tracker grant milestone' },
+                superAdmin: 'all records overview system', problems: 'error log failed bug crash', quarterlyReport: 'quarter', donorPortal: 'donor', approvals: 'approve sign waiting pending', '@expense': 'expense tracker budget line', '@tracker': 'project tracker grant milestone' },
             _findScreens(q) {
                 const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean); if (!words.length) return [];
                 const out = [], seen = {};
@@ -3436,12 +3532,12 @@
             },
 
             async denySecurityClearance(refNumber) {
-                const reason = prompt('Reason for denying security clearance:\n\nThe concept note will be closed and the staff member must submit a new one.');
+                const reason = (await uiPrompt('Reason for denying security clearance:\n\nThe concept note will be closed and the staff member must submit a new one.'));
                 if (reason === null) return;
                 if (!reason.trim()) { alert('A reason is required.'); return; }
                 const cn = this.data.conceptNotes.find(c => c.refNumber === refNumber)
                         || (await supabaseClient.from('concept_notes').select('*').eq('refNumber', refNumber).single()).data;
-                if (!confirm(`Deny clearance for ${refNumber}?\n\nThis closes the concept note permanently. ${cn?.staffName||'The staff member'} will need to submit a new one.`)) return;
+                if (!(await uiConfirm(`Deny clearance for ${refNumber}?\n\nThis closes the concept note permanently. ${cn?.staffName||'The staff member'} will need to submit a new one.`))) return;
                 try {
                     const now = new Date().toISOString();
                     const { error } = await supabaseClient.from('concept_notes').update({
@@ -3983,17 +4079,17 @@
                 $('bfDelSaved').onclick = async () => {
                     const v = $('bfSaved').value; if (!v.startsWith('s:')) return;
                     const l = saved.find(x => 's:' + x.id === v);
-                    if (!confirm(`Delete the saved list "${l ? l.name : ''}"? This does not affect any payment already requested.`)) return;
+                    if (!(await uiConfirm(`Delete the saved list "${l ? l.name : ''}"? This does not affect any payment already requested.`))) return;
                     const { error } = await supabaseClient.rpc('delete_beneficiary_list', { p_id: Number(v.slice(2)) });
                     if (error) { alert('Could not delete the list: ' + error.message); return; }
                     $('bfSavedMsg').textContent = 'List deleted.'; $('bfDelSaved').style.display = 'none'; fillSaved();
                 };
                 $('bfSave').onclick = async () => {
                     if (!d.rows.length) { alert('Add at least one beneficiary before saving the list.'); return; }
-                    const name = prompt('Name this list so you can find it next time (for example: Lead Mothers, Zango):', d.title || '');
+                    const name = (await uiPrompt('Name this list so you can find it next time (for example: Lead Mothers, Zango):', d.title || ''));
                     if (name === null) return;
                     if (name.trim().length < 2) { alert('Give the list a name.'); return; }
-                    if (saved.some(l => l.name.toLowerCase() === name.trim().toLowerCase()) && !confirm(`You already have a list called "${name.trim()}". Replace it with this one?`)) return;
+                    if (saved.some(l => l.name.toLowerCase() === name.trim().toLowerCase()) && !(await uiConfirm(`You already have a list called "${name.trim()}". Replace it with this one?`))) return;
                     const { error } = await supabaseClient.rpc('save_beneficiary_list', { p_name: name.trim(), p_title: d.title || '', p_location: d.location || '', p_rows: d.rows });
                     if (error) { alert('Could not save the list: ' + error.message); return; }
                     $('bfSavedMsg').textContent = `Saved as "${name.trim()}". Next time, pick it from this box.`;
@@ -4021,7 +4117,7 @@
                     $('bfGender').value = '';
                     render(); $('bfName').focus();
                 };
-                $('bfClear').onclick = () => { if (d.rows.length && confirm('Remove all beneficiaries from this list?')) { d.rows = []; render(); } };
+                $('bfClear').onclick = async () => { if (d.rows.length && (await uiConfirm('Remove all beneficiaries from this list?'))) { d.rows = []; render(); } };
                 const close = () => { ov.remove(); this._benefSummaryUpdate(); };
                 $('bfDone').onclick = () => {
                     const bad = d.rows.filter(r => !(r.amount > 0) || !r.gender || !r.bank_name || !/^[0-9]{10}$/.test(r.account_number || ''));
@@ -4221,15 +4317,15 @@
             async _decideProcReq(id, decision, existingPo) {
                 let note = '';
                 if (decision === 'release') {
-                    note = prompt('Release back to the staff member. They will request payment as normal.\n\nReason (shown to them):');
+                    note = (await uiPrompt('Release back to the staff member. They will request payment as normal.\n\nReason (shown to them):'));
                     if (note === null) return; if (!note.trim()) { alert('A reason is required.'); return; }
                 } else if (decision === 'accept') {
-                    if (!confirm(existingPo
+                    if (!(await uiConfirm(existingPo
                         ? 'Procurement will buy these items on a NEW PO.\n\nThe current PO (' + existingPo + ') is finished and will be saved as an earlier round, with its GRR, vendors and signatures. The concept note then moves to your queue for a new PO: quotations, signatures, GRR and vendor payment again.\n\nThe new PO cannot be more than the amount held.'
-                        : 'Procurement will buy these items.\n\nThe concept note moves to your queue to raise a PO. The PO total cannot be more than the amount held.')) return;
-                    note = prompt('Note to the staff member (optional):') || '';
+                        : 'Procurement will buy these items.\n\nThe concept note moves to your queue to raise a PO. The PO total cannot be more than the amount held.'))) return;
+                    note = (await uiPrompt('Note to the staff member (optional):')) || '';
                 } else if (decision === 'cancel') {
-                    if (!confirm('Cancel this request to Procurement? The held amount is freed.')) return;
+                    if (!(await uiConfirm('Cancel this request to Procurement? The held amount is freed.'))) return;
                 }
                 const { data: outcome, error } = await supabaseClient.rpc('decide_procurement_request', { p_id: id, p_decision: decision, p_note: note });
                 if (error) { alert('Could not save: ' + error.message); return; }
@@ -4636,7 +4732,7 @@
                 const surplus    = refAmount - actualSpent;
                 const amountReturned = parseFloat(formData.get('amountReturned')) || 0;
                 if (surplus > 0.01 && amountReturned < surplus - 0.01) {
-                    if (!confirm(`⚠️ Balance Warning\n\nReference Amount: ₦${refAmount.toLocaleString()}\nAmount Spent: ₦${actualSpent.toLocaleString()}\nUnaccounted Surplus: ₦${surplus.toLocaleString()}\n\nThe "Amount to Return" field (₦${amountReturned.toLocaleString()}) does not cover the full surplus.\n\nSubmit anyway?`)) return;
+                    if (!(await uiConfirm(`⚠️ Balance Warning\n\nReference Amount: ₦${refAmount.toLocaleString()}\nAmount Spent: ₦${actualSpent.toLocaleString()}\nUnaccounted Surplus: ₦${surplus.toLocaleString()}\n\nThe "Amount to Return" field (₦${amountReturned.toLocaleString()}) does not cover the full surplus.\n\nSubmit anyway?`))) return;
                 }
                 const expTextarea = document.getElementById('expenditureDetails');
                 if (expTextarea && (!expTextarea.value || expTextarea.value.trim() === '')) {
@@ -5067,7 +5163,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     const project = this.data.projects.find(p => p.code === cn.projectCode);
                     const boLimit = project?.budgetLimit_bo || 1000000;
                     if (cn.estimatedCost > boLimit && action !== 'ed_approve') {
-                        if (!confirm(`This CN (₦${cn.estimatedCost.toLocaleString()}) exceeds your approval limit of ₦${boLimit.toLocaleString()} for project ${cn.projectCode}.\n\nYour approval will be recorded, then it will be sent to the ED for counter-signature.\n\nContinue?`)) return;
+                        if (!(await uiConfirm(`This CN (₦${cn.estimatedCost.toLocaleString()}) exceeds your approval limit of ₦${boLimit.toLocaleString()} for project ${cn.projectCode}.\n\nYour approval will be recorded, then it will be sent to the ED for counter-signature.\n\nContinue?`))) return;
                         action = 'approve_needs_ed';
                     }
                 }
@@ -5077,7 +5173,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 let boSigData = null;
                 if (needsSig) {
                     if (action === 'approve_with_note' || withNote) {
-                        approvalNote = prompt('Enter your approval note:');
+                        approvalNote = (await uiPrompt('Enter your approval note:'));
                         if (!approvalNote || !approvalNote.trim()) return;
                         approvalNote = approvalNote.trim();
                     }
@@ -5158,7 +5254,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                             signedAt: now,
                             pageContext: 'budget_owner_po'
                         }]);
-                        if (confirm('Purchase Order ' + updates.poNumber + ' has been generated and your signature recorded.\n\nWould you like to preview the PO now?')) {
+                        if ((await uiConfirm('Purchase Order ' + updates.poNumber + ' has been generated and your signature recorded.\n\nWould you like to preview the PO now?'))) {
                             await this._previewPODraft(refNumber);
                         }
                     }
@@ -5302,7 +5398,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
             },
             async approverReturnCN(refNumber) {
                 const cn = this.data.conceptNotes.find(c => c.refNumber === refNumber);
-                const reason = prompt('Send back to ' + (cn ? cn.staffName : 'the staff member') + ' for correction.\n\nWhat needs to be corrected? (shown to them)');
+                const reason = (await uiPrompt('Send back to ' + (cn ? cn.staffName : 'the staff member') + ' for correction.\n\nWhat needs to be corrected? (shown to them)'));
                 if (reason === null) return; if (!reason.trim()) { alert('Say what needs to be corrected.'); return; }
                 const { error } = await supabaseClient.rpc('approver_return_cn', { p_ref: refNumber, p_reason: reason.trim() });
                 if (error) { alert('Could not send it back: ' + error.message); return; }
@@ -5312,7 +5408,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 await this.loadData(); this.showView('approvals');
             },
             async staffTakeBackCN(refNumber) {
-                if (!confirm('Take ' + refNumber + ' back to edit?\n\nIt leaves the approver\'s list until you resubmit it.')) return;
+                if (!(await uiConfirm('Take ' + refNumber + ' back to edit?\n\nIt leaves the approver\'s list until you resubmit it.'))) return;
                 const { data: was, error } = await supabaseClient.rpc('staff_take_back_cn', { p_ref: refNumber });
                 if (error) { alert(error.message); return; }
                 await this._logAudit('concept_notes', refNumber, 'taken_back_by_staff', `Taken back to edit by ${this.currentUser} before approval`);
@@ -5400,7 +5496,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
             },
             async procurementReturnCN(refNumber) {
                 const cn = this.data.conceptNotes.find(c => c.refNumber === refNumber);
-                const reason = prompt('Return to ' + (cn ? cn.staffName : 'the staff member') + ' for correction.\n\nWhat needs to be corrected? (shown to them)');
+                const reason = (await uiPrompt('Return to ' + (cn ? cn.staffName : 'the staff member') + ' for correction.\n\nWhat needs to be corrected? (shown to them)'));
                 if (reason === null) return; if (!reason.trim()) { alert('A reason is required.'); return; }
                 const { error } = await supabaseClient.rpc('procurement_return_cn', { p_ref: refNumber, p_reason: reason.trim() });
                 if (error) { alert('Could not return it: ' + error.message); return; }
@@ -5411,7 +5507,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
             },
             async procurementReferCN(refNumber) {
                 const cn = this.data.conceptNotes.find(c => c.refNumber === refNumber);
-                const reason = prompt('Refer back to the Budget Owner / ED to decide.\n\nWhy? (shown to them)');
+                const reason = (await uiPrompt('Refer back to the Budget Owner / ED to decide.\n\nWhy? (shown to them)'));
                 if (reason === null) return; if (!reason.trim()) { alert('A reason is required.'); return; }
                 const { data: target, error } = await supabaseClient.rpc('procurement_refer_cn', { p_ref: refNumber, p_reason: reason.trim() });
                 if (error) { alert('Could not refer it: ' + error.message); return; }
@@ -5581,7 +5677,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
             // Close a note that is no longer needed: keeps what was paid, releases the
             // rest of its budget. Rules in the database (fms_cn_close_timer.sql).
             async closeConceptNote(refNumber) {
-                const reason = prompt('Close ' + refNumber + '?\n\nWhatever was already paid stays; the unspent balance goes back to the project and no further payment can be made on it.\n\nReason (shown to the owner):');
+                const reason = (await uiPrompt('Close ' + refNumber + '?\n\nWhatever was already paid stays; the unspent balance goes back to the project and no further payment can be made on it.\n\nReason (shown to the owner):'));
                 if (reason === null) return; if (!reason.trim()) { alert('A reason is required.'); return; }
                 const { error } = await supabaseClient.rpc('close_concept_note', { p_ref: refNumber, p_reason: reason.trim() });
                 if (error) { alert('Could not close it: ' + error.message); return; }
@@ -5592,7 +5688,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
 
             async rejectConceptNote(refNumber) {
                 if (this.getUserRole() === 'procurement') { alert('Procurement cannot reject a concept note. Use "Return to staff" or "Refer to Budget Owner / ED".'); return; }
-                const reason = prompt('Please provide a reason for rejection:'); if (!reason) return;
+                const reason = (await uiPrompt('Please provide a reason for rejection:')); if (!reason) return;
                 const cn = this.data.conceptNotes.find(c => c.refNumber === refNumber);
                 try {
                     const { error } = await supabaseClient.from('concept_notes').update({ status: 'rejected', rejectedDate: new Date().toISOString(), rejectedBy: this.currentUser, rejectionReason: reason }).eq('refNumber', refNumber);
@@ -6144,7 +6240,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     await this._logAudit('concept_notes', refNumber, 'quotation_analysed',
                         `${r.vendors.length} quotations compared by ${this.currentUser}. Selected: ${r.winner.name} (score ${r.winner.compositeScore.toFixed(1)}/100, total ${r.winner.totalQuoted.toLocaleString()}).`);
                 } catch(e) {
-                    if (!confirm('Could not save the analysis record: ' + e.message + '\n\nThe quotationAnalysisJson column may be missing from your concept_notes table.\n\nContinue to PO creation anyway?')) return;
+                    if (!(await uiConfirm('Could not save the analysis record: ' + e.message + '\n\nThe quotationAnalysisJson column may be missing from your concept_notes table.\n\nContinue to PO creation anyway?'))) return;
                 }
                 app._qaPrefillVendors = awarded.map(v => ({
                     name: v.name, phone: v.phone, address: v.address,
@@ -6340,11 +6436,11 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 // single purchase split to stay under the limit.
                 if (bigLines.length === 0 && total >= QUOTE_THRESHOLD && vendors.length > 1 && quotesOnRecord < 3) {
                     if (!app._multiServiceReason) {
-                        const reason = prompt(
+                        const reason = (await uiPrompt(
                             `This concept note totals ₦${total.toLocaleString()} across ${vendors.length} vendors, ` +
                             `but no single service reaches ₦500,000 (largest is ₦${largestLine.toLocaleString()}).\n\n` +
                             `If these vendors are supplying DIFFERENT services, no quotation analysis is required.\n\n` +
-                            `Briefly state what each vendor is providing:`);
+                            `Briefly state what each vendor is providing:`));
                         if (reason === null) return;
                         if (!reason.trim() || reason.trim().length < 15) {
                             alert('Please describe what each vendor is supplying — this is recorded in the audit trail.');
@@ -6373,7 +6469,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 if (variance < -0.01) {
                     const overAmt = Math.abs(variance).toLocaleString(undefined, { minimumFractionDigits: 2 });
                     const pctLabel = (overPct * 100).toFixed(1);
-                    const justification = prompt(
+                    const justification = (await uiPrompt(
                         `🚨 PO COST IS ABOVE THE APPROVED AMOUNT — approval required\n\n` +
                         (heldNote ? heldNote + '\n\n' : '') +
                         `Approved: ₦${approvedAmt.toLocaleString()}\n` +
@@ -6381,7 +6477,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                         `Over by:   ₦${overAmt} (${pctLabel}%)\n\n` +
                         `This will be sent to the Budget Owner for approval before a PO can be generated.\n\n` +
                         `Enter a brief justification for the cost increase:`
-                    );
+                    ));
                     if (justification === null) return;
                     if (!justification.trim()) { alert('A justification is required for any cost above the approved amount.'); return; }
                     // Above ₦1m it will need approval before the PO, which needs the screening record
@@ -6433,8 +6529,8 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     const cleared = cn.poCommitteeStatus === 'approved' && total <= Number(cn.poCommitteeTotal || 0) + 0.01;
                     if (earlier + total > this._COMMITTEE_LIMIT && !cleared) {
                         const tierLabel = this._poTierLabel(this._poTier(earlier + total));
-                        if (!confirm(`This PO (₦${total.toLocaleString()}${earlier ? ', with earlier POs on this note ₦' + (earlier + total).toLocaleString() : ''}) takes the concept note above ₦1,000,000.\n\n` +
-                            `It needs: ${tierLabel}, before the PO is created.\n\nSend it for approval now?`)) return;
+                        if (!(await uiConfirm(`This PO (₦${total.toLocaleString()}${earlier ? ', with earlier POs on this note ₦' + (earlier + total).toLocaleString() : ''}) takes the concept note above ₦1,000,000.\n\n` +
+                            `It needs: ${tierLabel}, before the PO is created.\n\nSend it for approval now?`))) return;
                         try {
                             submitBtn.disabled = true; submitBtn.textContent = 'Sending for approval…';
                             if (!(await this._saveScreening(cn, true))) return;
@@ -7249,7 +7345,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
             },
 
             async rejectPayment(refNumber) {
-                const reason = prompt('Please provide a reason for rejection:'); if (!reason) return;
+                const reason = (await uiPrompt('Please provide a reason for rejection:')); if (!reason) return;
                 const payment = this.data.payments.find(p => p.refNumber === refNumber);
                 try {
                     const { error } = await supabaseClient.from('payments').update({ status: 'rejected', rejectedDate: new Date().toISOString(), rejectedBy: this.currentUser, rejectionReason: reason }).eq('refNumber', refNumber);
@@ -7299,7 +7395,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
        async approveRetirement(refNumber) { return this.advanceRetirementStage(refNumber); },
             async rejectRetirement(refNumber) {
                 const retirement = this.data.retirements.find(r => r.refNumber === refNumber);
-                const reason = prompt('Please provide a reason for rejection:'); if (!reason) return;
+                const reason = (await uiPrompt('Please provide a reason for rejection:')); if (!reason) return;
                 try {
                     const { error } = await supabaseClient.from('retirements').update({
                         status: 'rejected', rejectedDate: new Date().toISOString(),
@@ -9540,7 +9636,7 @@ ${ppSection}
                 const idx = sel ? sel.value : '';
                 if (idx === '') { alert('Choose the vendor this person signed for.'); return; }
                 const vName = sel.options[sel.selectedIndex].text;
-                if (!confirm('Record that this signature on the combined GRR is ' + vName + "'s?\n\nYour name will be recorded with it.")) return;
+                if (!(await uiConfirm('Record that this signature on the combined GRR is ' + vName + "'s?\n\nYour name will be recorded with it."))) return;
                 try {
                     const { error } = await supabaseClient.rpc('link_grr_signature', { p_sig_id: String(sigId), p_cn: ref, p_vendor_index: Number(idx) });
                     if (error) throw error;
@@ -9549,7 +9645,7 @@ ${ppSection}
                 } catch (e) { alert('Could not link the signature: ' + (e.message || e)); }
             },
             async unlinkGrrSignature(ref, sigId) {
-                if (!confirm('Remove this link? The vendor will show as not signed again.')) return;
+                if (!(await uiConfirm('Remove this link? The vendor will show as not signed again.'))) return;
                 try {
                     const { error } = await supabaseClient.rpc('unlink_grr_signature', { p_sig_id: String(sigId) });
                     if (error) throw error;
@@ -9976,9 +10072,9 @@ ${ppSection}
                         `I, ${this.currentUser}, approve procurement plan ${ref} (${this._money(p.total)}) for ${p.project_code || ''}.`);
                     if (!sig) return;
                 } else if (decision === 'withdraw') {
-                    if (!confirm('Withdraw this plan? It will stop here and cannot be signed.')) return;
+                    if (!(await uiConfirm('Withdraw this plan? It will stop here and cannot be signed.'))) return;
                 } else {
-                    note = prompt(decision === 'return' ? 'What should Procurement correct?' : 'Why is this plan rejected?') || '';
+                    note = (await uiPrompt(decision === 'return' ? 'What should Procurement correct?' : 'Why is this plan rejected?')) || '';
                     if (!note.trim()) return;
                 }
                 try {
@@ -9998,7 +10094,7 @@ ${ppSection}
                 const n = ids.length;
                 const bare = ((this._ppCurrent || {}).items || []).filter(i => ids.includes(Number(i.id)) && !i.need_by);
                 if (bare.length) { alert('These items still need the reason and users:\n\n' + bare.map(i => '• ' + i.description + (i.need_to ? ' (waiting for ' + i.need_to + ')' : '')).join('\n') + '\n\nUse "Assign" to ask a programme colleague, or "Write" to add them yourself.'); return; }
-                if (!confirm(`Start purchasing ${n} item${n > 1 ? 's' : ''} (${this._money(t)})?\n\n${n > 1 ? n + ' separate concept notes will be created, one per item,' : 'A concept note will be created'} in your Procurement queue and the amount held against the project.`)) return;
+                if (!(await uiConfirm(`Start purchasing ${n} item${n > 1 ? 's' : ''} (${this._money(t)})?\n\n${n > 1 ? n + ' separate concept notes will be created, one per item,' : 'A concept note will be created'} in your Procurement queue and the amount held against the project.`))) return;
                 const title = (document.getElementById('ppStartTitle')?.value || '').trim();
                 const impl = document.getElementById('ppStartDate')?.value || null;
                 const items = (this._ppCurrent && this._ppCurrent.plan.ref === ref ? this._ppCurrent.items : []) || [];
@@ -10208,7 +10304,7 @@ ${ppSection}
                 if (!this._grFiles.length) { alert('Add at least one receipt.'); return; }
                 const note = this._fVal('grNote'), diff = s.filter(x => Math.abs(x.paid - x.spent) > 0.005);
                 if (diff.length && note.length < 5) { alert('Spent and paid are different on ' + diff.length + ' item(s). Explain why in the note to Finance.'); document.getElementById('grNote').focus(); return; }
-                if (new Set(s.map(x => x.vendor)).size > 1 && !confirm('You ticked items from more than one vendor. The same receipts will be attached to all of them. Continue?')) return;
+                if (new Set(s.map(x => x.vendor)).size > 1 && !(await uiConfirm('You ticked items from more than one vendor. The same receipts will be attached to all of them. Continue?'))) return;
                 const btn = document.getElementById('grSend'); if (btn.disabled) return; btn.disabled = true; btn.textContent = 'Uploading…';
                 try {
                     // Another officer may have retired one of these since the page opened
@@ -10663,7 +10759,7 @@ ${ppSection}
                 if (decision === 'clear') {
                     if (!risk || !route || !advice) { alert('Risk level, approved route and security advice are all required.'); return; }
                 } else {
-                    const why = prompt('Reason for denying security clearance (shown to the requester):\n\nThe trip is cancelled, the vehicle freed and the concept note cancelled.', advice);
+                    const why = (await uiPrompt('Reason for denying security clearance (shown to the requester):\n\nThe trip is cancelled, the vehicle freed and the concept note cancelled.', advice));
                     if (why === null) return; if (!why.trim()) { alert('Give the reason.'); return; }
                     advice = why.trim();
                 }
@@ -10679,10 +10775,10 @@ ${ppSection}
             },
             async decideVehicleRequest(ref, decision, isReview) {
                 let note = '';
-                if (decision === 'reject') { note = prompt('Why is this request not approved?') || ''; if (!note.trim()) return; }
-                if (decision === 'cancel' && !confirm('Cancel this vehicle request?')) return;
-                if (decision === 'approve' && isReview) { note = prompt('Review note for the approver (optional)', ''); if (note === null) return; }
-                else if (decision === 'approve' && !confirm(this.getUserRole() === 'procurement' ? 'Send this request to the Budget Owner? The Budget Owner approves the spend before it is charged to the project.' : 'Approve this spend? The amount is then held on the project and Procurement assigns a vehicle.')) return;
+                if (decision === 'reject') { note = (await uiPrompt('Why is this request not approved?')) || ''; if (!note.trim()) return; }
+                if (decision === 'cancel' && !(await uiConfirm('Cancel this vehicle request?'))) return;
+                if (decision === 'approve' && isReview) { note = (await uiPrompt('Review note for the approver (optional)', '')); if (note === null) return; }
+                else if (decision === 'approve' && !(await uiConfirm(this.getUserRole() === 'procurement' ? 'Send this request to the Budget Owner? The Budget Owner approves the spend before it is charged to the project.' : 'Approve this spend? The amount is then held on the project and Procurement assigns a vehicle.'))) return;
                 if (decision !== 'cancel') {
                     const role = this.getUserRole();
                     const ctx = decision === 'reject' ? 'vr_reject' : role === 'procurement' ? (isReview ? 'vr_proc_review' : 'vr_proc_approve') : role === 'ed' ? 'vr_ed' : 'vr_bo';
@@ -10723,8 +10819,8 @@ ${ppSection}
             },
             async decideVehicleExcess(ref, decision) {
                 let note = '';
-                if (decision === 'reject') { note = prompt('Why is the excess not approved? Only the amount requested will be charged.') || ''; if (!note.trim()) return; }
-                else if (!confirm('Approve the higher cost for this trip?')) return;
+                if (decision === 'reject') { note = (await uiPrompt('Why is the excess not approved? Only the amount requested will be charged.')) || ''; if (!note.trim()) return; }
+                else if (!(await uiConfirm('Approve the higher cost for this trip?'))) return;
                 const xctx = decision === 'reject' ? 'vr_excess_reject' : this.getUserRole() === 'ed' ? 'vr_excess_ed' : 'vr_excess_bo';
                 if (!await this._signStep(ref, xctx, 'Excess Cost Signature', decision === 'reject' ? `do not approve the excess cost on ${ref}.` : `approve the excess cost on ${ref} (pre-approval if above my limit).`)) return;
                 try {
@@ -10735,7 +10831,7 @@ ${ppSection}
                 } catch (e) { alert('Could not save: ' + (e.message || e)); }
             },
             async pushVehicleCharge(ref) {
-                if (!confirm("Send this charge to Finance as a payment to RAHAMA's account?")) return;
+                if (!(await uiConfirm("Send this charge to Finance as a payment to RAHAMA's account?"))) return;
                 try {
                     const { data, error } = await supabaseClient.rpc('push_vehicle_charge', { p_ref: ref });
                     if (error) throw error;
@@ -10745,9 +10841,9 @@ ${ppSection}
                 } catch (e) { alert('Could not send: ' + (e.message || e)); }
             },
             async explainFleetGap(id) {
-                const why = prompt('Who used the vehicle, and why was there no request?'); if (!why || !why.trim()) return;
-                const proj = prompt('Project to charge (code, e.g. HIP101):', (this.data.projects[0] || {}).code || ''); if (!proj || !proj.trim()) return;
-                const amt = parseFloat(prompt('Amount to charge (₦):') || ''); if (!(amt > 0)) { alert('Enter an amount.'); return; }
+                const why = (await uiPrompt('Who used the vehicle, and why was there no request?')); if (!why || !why.trim()) return;
+                const proj = (await uiPrompt('Project to charge (code, e.g. HIP101):', (this.data.projects[0] || {}).code || '')); if (!proj || !proj.trim()) return;
+                const amt = parseFloat((await uiPrompt('Amount to charge (₦):')) || ''); if (!(amt > 0)) { alert('Enter an amount.'); return; }
                 try {
                     const { error } = await supabaseClient.rpc('explain_fleet_gap', { p_id: id, p_explanation: why, p_project: proj.trim().toUpperCase(), p_amount: amt });
                     if (error) throw error;
@@ -10757,8 +10853,8 @@ ${ppSection}
             },
             async decideFleetGap(id, decision) {
                 let note = '';
-                if (decision === 'reject') { note = prompt('Why is this explanation not accepted?') || ''; if (!note.trim()) return; }
-                else if (!confirm('Approve this charge? It goes to Finance as a payment to RAHAMA.')) return;
+                if (decision === 'reject') { note = (await uiPrompt('Why is this explanation not accepted?')) || ''; if (!note.trim()) return; }
+                else if (!(await uiConfirm('Approve this charge? It goes to Finance as a payment to RAHAMA.'))) return;
                 try {
                     const { error } = await supabaseClient.rpc('decide_fleet_gap', { p_id: id, p_decision: decision, p_note: note });
                     if (error) throw error;
@@ -10992,7 +11088,7 @@ ${ppSection}
                 inp.type = 'file'; inp.accept = 'image/*,.pdf,.doc,.docx,.xls,.xlsx';
                 inp.onchange = async () => {
                     const file = inp.files && inp.files[0]; if (!file) return;
-                    const note = prompt('Evidence of use for ' + ref + '\n\nWhat does this file show? (for example: attendance sheet, 25 participants, 12 Nov, Zango)', '');
+                    const note = (await uiPrompt('Evidence of use for ' + ref + '\n\nWhat does this file show? (for example: attendance sheet, 25 participants, 12 Nov, Zango)', ''));
                     if (note === null) return;
                     if (!await this._signStep(ref, 'sr_ev_submit', 'Evidence Signature', `confirm the items on ${ref} were used as shown in this evidence.`)) return;
                     try {
@@ -11008,8 +11104,8 @@ ${ppSection}
             },
             async reviewStoreEvidence(ref, decision) {
                 let note = '';
-                if (decision === 'return') { note = prompt('What is missing or wrong in the evidence?', ''); if (note === null) return; if (!note.trim()) { alert('Say what is missing.'); return; } }
-                else if (!confirm(this.getUserRole() === 'procurement' ? (this._procTwoStep() && this._procStage() === 'reviewer' ? 'Mark the evidence for ' + ref + ' as checked and send it to the approver?' : 'Accept the evidence for ' + ref + ' and send it to the Program lead to concur?') : 'Concur with the evidence and close ' + ref + '?')) return;
+                if (decision === 'return') { note = (await uiPrompt('What is missing or wrong in the evidence?', '')); if (note === null) return; if (!note.trim()) { alert('Say what is missing.'); return; } }
+                else if (!(await uiConfirm(this.getUserRole() === 'procurement' ? (this._procTwoStep() && this._procStage() === 'reviewer' ? 'Mark the evidence for ' + ref + ' as checked and send it to the approver?' : 'Accept the evidence for ' + ref + ' and send it to the Program lead to concur?') : 'Concur with the evidence and close ' + ref + '?'))) return;
                 const ectx = decision === 'return' ? 'sr_ev_return' : this.getUserRole() !== 'procurement' ? 'sr_ev_concur'
                     : (this._procTwoStep() && this._procStage() === 'reviewer' ? 'sr_ev_proc_review' : 'sr_ev_proc_accept');
                 const ewhat = { sr_ev_return: `send back the evidence on ${ref}: ${note}`, sr_ev_concur: `concur with the evidence of use on ${ref}.`,
@@ -11085,7 +11181,7 @@ ${ppSection}
                 if (what === 'clear') r = await supabaseClient.rpc('fms_exit_confirm_clear', { p_name: p.name });
                 else {
                     const note = (document.getElementById('stNote')?.value || '').trim();
-                    if (what === 'archive' && !confirm('Archive ' + p.name + '? They will no longer be able to sign in to the FMS.')) return;
+                    if (what === 'archive' && !(await uiConfirm('Archive ' + p.name + '? They will no longer be able to sign in to the FMS.'))) return;
                     r = await supabaseClient.rpc('fms_staff_archive', { p_name: p.name, p_archive: what === 'archive', p_note: note || null });
                 }
                 if (r.error) { alert(r.error.message); return; }
@@ -11339,7 +11435,7 @@ ${ppSection}
                 this.viewSalaryAdvance(a.ref);
             },
             async _saCancel() {
-                const a = this._saCur; if (!a || !confirm('Withdraw this salary advance request?')) return;
+                const a = this._saCur; if (!a || !(await uiConfirm('Withdraw this salary advance request?'))) return;
                 const { error } = await supabaseClient.rpc('salary_advance_cancel', { p_ref: a.ref });
                 if (error) { alert(error.message); return; }
                 this.renderSalaryAdvances();
@@ -11350,7 +11446,7 @@ ${ppSection}
                 this.viewSalaryAdvance(this._saCur.ref);
             },
             async _saSettle() {
-                const note = prompt('How was the balance repaid? (for example: paid in full by transfer, or deducted from final pay)');
+                const note = (await uiPrompt('How was the balance repaid? (for example: paid in full by transfer, or deducted from final pay)'));
                 if (!note || !note.trim()) return;
                 const { error } = await supabaseClient.rpc('salary_advance_settle', { p_ref: this._saCur.ref, p_note: note.trim() });
                 if (error) { alert(error.message); return; }
@@ -11583,7 +11679,7 @@ ${ppSection}
                                       narration: String((cR >= 0 ? r[cR] : '') || (cS >= 0 ? r[cS] : '') || (cX >= 0 ? r[cX] : '') || '').trim() });
                     });
                     if (!payees.length) throw new Error('No one to pay was found under the heading row.');
-                    if (bad.length && !confirm(bad.length + ' line(s) have no amount and will be left out: ' + bad.join(', ') + '. Continue?')) return;
+                    if (bad.length && !(await uiConfirm(bad.length + ' line(s) have no amount and will be left out: ' + bad.join(', ') + '. Continue?'))) return;
                     const F = this._prForm; F.payees = payees; F.file = f; F.fileName = f.name;
                     this._prRender();
                 } catch (e) { alert('Could not read the voucher: ' + (e.message || e)); }
@@ -11721,21 +11817,21 @@ ${ppSection}
             async _prDecide(approve) {
                 const note = (document.getElementById('prNote')?.value || '').trim();
                 if (!approve && !note) { alert('Say what needs changing.'); return; }
-                if (approve && !confirm('Approve ' + this._prView.title + ' for ' + this._money(this._prView.total) + '?')) return;
+                if (approve && !(await uiConfirm('Approve ' + this._prView.title + ' for ' + this._money(this._prView.total) + '?'))) return;
                 const { error } = await supabaseClient.rpc('payroll_decide', { p_id: this._prView.id, p_approve: approve, p_note: note || null });
                 if (error) { alert(error.message); return; }
                 this._payrollBadge(); await this.viewPayroll(this._prView.id);
             },
             async _prMarkPaid() {
                 const d = document.getElementById('prPaidDate')?.value;
-                if (!confirm('Mark ' + this._prView.title + ' as paid on ' + d + '? Each project\'s share will be posted to the Expense Tracker.')) return;
+                if (!(await uiConfirm('Mark ' + this._prView.title + ' as paid on ' + d + '? Each project\'s share will be posted to the Expense Tracker.'))) return;
                 const { data, error } = await supabaseClient.rpc('payroll_mark_paid', { p_id: this._prView.id, p_date: d || null });
                 if (error) { alert(error.message); return; }
                 if (data && data.failed) alert(data.failed + ' charge(s) could not be posted to the Expense Tracker. The payroll is still marked paid; see the charges table.');
                 this._payrollBadge(); await this.viewPayroll(this._prView.id);
             },
             async _prDelete() {
-                if (!confirm('Delete this payroll? This cannot be undone.')) return;
+                if (!(await uiConfirm('Delete this payroll? This cannot be undone.'))) return;
                 const { error } = await supabaseClient.rpc('payroll_delete', { p_id: this._prView.id });
                 if (error) { alert(error.message); return; }
                 this._payrollBadge(); await this.renderPayroll();
@@ -11917,9 +12013,9 @@ ${ppSection}
                 if (!nothing && !rows.length) { alert('Tick at least one line, or choose "Nothing on this GRR is for the store".'); return; }
                 if (rows.some(r => r.quantity === null || isNaN(r.quantity) || r.quantity < 0 || !r.name)) { alert('Every ticked line needs a name and the quantity delivered.'); return; }
                 const packed = rows.filter(r => this._storeLooksMulti(r.name));
-                if (packed.length && !confirm(`${packed.length} line${packed.length > 1 ? 's look' : ' looks'} like several items packed as one:\n\n${packed.map(r => '• ' + r.name.slice(0, 90)).join('\n')}\n\nPress Cancel to go back and split ${packed.length > 1 ? 'them' : 'it'}, or OK to record ${packed.length > 1 ? 'each' : 'it'} as ONE item.`)) return;
+                if (packed.length && !(await uiConfirm(`${packed.length} line${packed.length > 1 ? 's look' : ' looks'} like several items packed as one:\n\n${packed.map(r => '• ' + r.name.slice(0, 90)).join('\n')}\n\nPress Cancel to go back and split ${packed.length > 1 ? 'them' : 'it'}, or OK to record ${packed.length > 1 ? 'each' : 'it'} as ONE item.`))) return;
                 const short = rows.filter(r => r.quantity < r.ordered);
-                if (!confirm(nothing ? 'Record that nothing on this GRR goes into the store?' : `Take ${rows.length} line${rows.length > 1 ? 's' : ''} into the store?${short.length ? `\n\n${short.length} line(s) delivered short of what was ordered.` : ''}`)) return;
+                if (!(await uiConfirm(nothing ? 'Record that nothing on this GRR goes into the store?' : `Take ${rows.length} line${rows.length > 1 ? 's' : ''} into the store?${short.length ? `\n\n${short.length} line(s) delivered short of what was ordered.` : ''}`))) return;
                 try {
                     const { error } = await supabaseClient.rpc('store_intake_from_grr', { p_cn: cnRef, p_lines: rows, p_note: this._fVal('siNote') || (nothing ? 'Nothing for the store' : '') });
                     if (error) throw error;
@@ -11976,7 +12072,7 @@ ${ppSection}
                 if (!project) { alert('Choose the project.'); return; }
                 if (!items.length || items.some(x => !(x.quantity > 0))) { alert('Every item needs a name and a quantity.'); return; }
                 const packed = items.filter(x => this._storeLooksMulti(x.name));
-                if (packed.length && !confirm(`${packed.length} line${packed.length > 1 ? 's look' : ' looks'} like several items packed as one:\n\n${packed.map(x => '• ' + x.name.slice(0, 90)).join('\n')}\n\nPress Cancel to go back and split ${packed.length > 1 ? 'them' : 'it'}, or OK to record ${packed.length > 1 ? 'each' : 'it'} as ONE item.`)) return;
+                if (packed.length && !(await uiConfirm(`${packed.length} line${packed.length > 1 ? 's look' : ' looks'} like several items packed as one:\n\n${packed.map(x => '• ' + x.name.slice(0, 90)).join('\n')}\n\nPress Cancel to go back and split ${packed.length > 1 ? 'them' : 'it'}, or OK to record ${packed.length > 1 ? 'each' : 'it'} as ONE item.`))) return;
                 const ex = ((this._store && this._store.stock) || []);
                 items.forEach(x => { const m = ex.find(s => s.project_code === project && s.name.trim().toLowerCase() === x.name.toLowerCase()); if (m) x.item_id = m.item_id; });
                 try {
@@ -12062,13 +12158,13 @@ ${ppSection}
             },
             async decideStoreRequest(ref, decision, id) {
                 let note = '', qty = null;
-                if (decision === 'reject') { note = prompt('Why is this request declined?') || ''; if (!note.trim()) return; }
-                if (decision === 'cancel' && !confirm('Cancel this request?')) return;
-                if (decision === 'approve' && !confirm('Approve this store request? Procurement will then release the items.')) return;
+                if (decision === 'reject') { note = (await uiPrompt('Why is this request declined?')) || ''; if (!note.trim()) return; }
+                if (decision === 'cancel' && !(await uiConfirm('Cancel this request?'))) return;
+                if (decision === 'approve' && !(await uiConfirm('Approve this store request? Procurement will then release the items.'))) return;
                 if (decision === 'release') {
                     qty = parseFloat(document.getElementById('srQty_' + id)?.value);
                     if (!(qty > 0)) { alert('Enter the quantity' + (this._procTwoStep() && this._procStage() === 'reviewer' ? ' you propose to release.' : ' to release.')); return; }
-                    note = prompt('Note for the record (optional)', '') || '';
+                    note = (await uiPrompt('Note for the record (optional)', '')) || '';
                 }
                 if (decision !== 'cancel') {
                     const rev = this._procTwoStep() && this._procStage() === 'reviewer';
@@ -12095,7 +12191,7 @@ ${ppSection}
                 } catch (e) { alert('Could not confirm: ' + (e.message || e)); }
             },
             async storeRemoveIntake(movementId) {
-                const why = prompt('This line was taken into the store from a GRR but is not a store item (a service, or used up at once).\nReason:', 'Service, not stock');
+                const why = (await uiPrompt('This line was taken into the store from a GRR but is not a store item (a service, or used up at once).\nReason:', 'Service, not stock'));
                 if (why === null) return;
                 try {
                     const { error } = await supabaseClient.rpc('store_remove_intake', { p_movement: movementId, p_reason: why });
@@ -12106,9 +12202,9 @@ ${ppSection}
             },
             async storeAdjust(itemId) {
                 const it = ((this._store && this._store.stock) || []).find(x => x.item_id === itemId); if (!it) return;
-                const d = parseFloat(prompt(`Correct the count of ${it.name} (now ${this._qty(it.balance)} ${it.unit || ''}).\nEnter how many to remove as a minus number (e.g. -3), or to add (e.g. 2):`) || '');
+                const d = parseFloat((await uiPrompt(`Correct the count of ${it.name} (now ${this._qty(it.balance)} ${it.unit || ''}).\nEnter how many to remove as a minus number (e.g. -3), or to add (e.g. 2):`)) || '');
                 if (!d) return;
-                const why = prompt('Reason (damaged, lost, recount…):') || '';
+                const why = (await uiPrompt('Reason (damaged, lost, recount…):')) || '';
                 if (!why.trim()) { alert('A reason is needed.'); return; }
                 try {
                     const { error } = await supabaseClient.rpc('store_adjust', { p_item: itemId, p_delta: d, p_reason: why });
@@ -12119,7 +12215,7 @@ ${ppSection}
             },
             async storeReorder(itemId) {
                 const it = ((this._store && this._store.stock) || []).find(x => x.item_id === itemId); if (!it) return;
-                const v = prompt(`Warn Procurement when ${it.name} falls to (leave empty for no warning):`, it.reorder_level != null ? String(it.reorder_level) : '');
+                const v = (await uiPrompt(`Warn Procurement when ${it.name} falls to (leave empty for no warning):`, it.reorder_level != null ? String(it.reorder_level) : ''));
                 if (v === null) return;
                 try {
                     const { error } = await supabaseClient.rpc('store_set_reorder', { p_item: itemId, p_level: v.trim() === '' ? null : parseFloat(v) });
@@ -13306,7 +13402,7 @@ ${vendors.length > 1 ? `
                 }
                 const cn = this.data.conceptNotes.find(c => c.refNumber === refNumber);
                 if (!cn) { alert('Concept note not found.'); return; }
-                if (!confirm(`Send this to the ED for approval?\n\n"${why}"\n\nThe PO can't be raised until they approve it.`)) return;
+                if (!(await uiConfirm(`Send this to the ED for approval?\n\n"${why}"\n\nThe PO can't be raised until they approve it.`))) return;
                 try {
                     const now = new Date().toISOString();
                     const { error } = await supabaseClient.from('concept_notes').update({
@@ -13363,7 +13459,7 @@ ${vendors.length > 1 ? `
                         `Your 3-quote exception for ${refNumber} was approved. You can now raise the PO.`, 'success', refNumber);
                     alert('Exception approved. Procurement can now raise the PO.');
                 } else {
-                    const why = prompt('Why is the exception being declined?');
+                    const why = (await uiPrompt('Why is the exception being declined?'));
                     if (why === null) return;
                     if (!why.trim()) { alert('A reason is required.'); return; }
                     await supabaseClient.from('concept_notes').update({
@@ -13434,10 +13530,10 @@ ${vendors.length > 1 ? `
                 if (!cn) { alert('Concept note not found.'); return; }
                 if (!cn.poNumber) { alert('No PO to cancel.'); return; }
                 const n = await this._poSignatureCount(cn);
-                const reason = prompt(
+                const reason = (await uiPrompt(
                     `Cancel Purchase Order ${cn.poNumber}?\n\n` +
                     (n > 0 ? `⚠️ This PO carries ${n} signature${n!==1?'s':''}. Cancelling voids it — everyone must sign the replacement.\n\n` : '') +
-                    `The cancelled PO stays in the audit trail.\n\nReason for cancellation:`);
+                    `The cancelled PO stays in the audit trail.\n\nReason for cancellation:`));
                 if (reason === null) return;
                 if (!reason.trim()) { alert('A reason is required.'); return; }
                 try {
@@ -13695,7 +13791,7 @@ ${vendors.length > 1 ? `
                 } catch (e) { alert('Not signed: ' + (e.message || e)); }
             },
             async plReturn(ref) {
-                const reason = prompt('Why is this payment being sent back? (shown to the requester and Procurement)'); if (reason === null) return;
+                const reason = (await uiPrompt('Why is this payment being sent back? (shown to the requester and Procurement)')); if (reason === null) return;
                 if (reason.trim().length < 5) { alert('Please give a reason.'); return; }
                 try {
                     const { error } = await supabaseClient.rpc('payment_proc_lead_return', { p_ref: ref, p_reason: reason.trim() });
@@ -13775,7 +13871,7 @@ ${vendors.length > 1 ? `
                 await this._loadMySeat();
                 const cn = (await supabaseClient.from('concept_notes').select('*').eq('refNumber', ref).single()).data;
                 if (!cn || !this._committeeMine(cn)) { alert('This PO is not waiting for your decision.'); return; }
-                const reason = prompt(`Send the PO for ${ref} back to Procurement?\n\nSay what needs to change (Procurement sees this):`);
+                const reason = (await uiPrompt(`Send the PO for ${ref} back to Procurement?\n\nSay what needs to change (Procurement sees this):`));
                 if (reason === null) return;
                 if (reason.trim().length < 5) { alert('Please say why it is being sent back.'); return; }
                 try {
@@ -13947,11 +14043,11 @@ ${vendors.length > 1 ? `
 
                 } else {
                     // Reject — send back to procurement with reason
-                    const reason = prompt(
+                    const reason = (await uiPrompt(
                         `Reject variance for ${refNumber}?\n\n` +
                         `Procurement will be sent back to re-source at or within the original estimate of ₦${Number(cn.estimatedCost).toLocaleString()}.\n\n` +
                         `Enter rejection reason for procurement:`
-                    );
+                    ));
                     if (reason === null) return;
                     if (!reason.trim()) { alert('Please provide a rejection reason.'); return; }
 
@@ -14256,6 +14352,31 @@ ${vendors.length > 1 ? `
                 } catch(e) { alert('Error saving project: ' + e.message); }
             },
 
+            async renderProblems(content) {
+                content.innerHTML = '<div class="loading-spinner"></div>';
+                const { data, error } = await supabaseClient.rpc('fms_problems');
+                if (error) { content.innerHTML = `<div class="empty-state"><h2>System problems</h2><p>${escHtml(/function|schema cache/i.test(error.message) ? 'Run fms_problem_log.sql first.' : error.message)}</p></div>`; return; }
+                const rows = data || [], open = rows.filter(r => !r.fixed_at), done = rows.filter(r => r.fixed_at);
+                const dev = d => /iPhone|iPad/.test(d) ? 'iPhone' : /Android/.test(d) ? 'Android phone' : /Windows/.test(d) ? 'Windows' : /Mac/.test(d) ? 'Mac' : '';
+                const T = (rs, btn) => rs.length ? `<div style="overflow-x:auto;"><table class="table" style="width:100%;font-size:14px;"><thead><tr><th style="text-align:left;">What happened</th><th style="text-align:left;">Who</th><th style="text-align:right;">Times</th><th style="text-align:left;">Last time</th><th></th></tr></thead><tbody>${rs.map(r => `<tr>
+                    <td style="max-width:440px;overflow-wrap:anywhere;"><b>${escHtml(r.message)}</b><div style="font-size:12px;color:#6B7280;">${escHtml([r.page, r.what !== 'message' && r.what !== 'page' ? r.what : '', dev(r.device || '')].filter(Boolean).join(' · '))}</div></td>
+                    <td>${escHtml(r.who.join(', '))}</td><td style="text-align:right;">${Number(r.times)}</td><td style="white-space:nowrap;">${new Date(r.last_at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td>
+                    <td>${btn ? `<button class="action-btn" onclick="app.problemDone(${Number(r.id)})">Mark as fixed</button>` : `<span style="font-size:12px;color:#6B7280;">Fixed, ${escHtml(r.fixed_by || '')}</span>`}</td></tr>`).join('')}</tbody></table></div>` : '';
+                content.innerHTML = `<div class="page-header"><h1>System problems</h1><p style="color:#6B7280;">What failed in the FMS in the last 90 days. If one marked as fixed happens again, it comes back.</p></div>
+                    <div class="card" style="padding:18px;">${open.length ? T(open, true) : '<p style="margin:0;">Nothing has failed.</p>'}</div>
+                    ${done.length ? `<details style="margin-top:14px;"><summary style="cursor:pointer;font-weight:600;padding:8px 0;">Fixed (${done.length})</summary><div class="card" style="padding:18px;">${T(done, false)}</div></details>` : ''}
+                    ${open.length ? `<button class="action-btn" style="margin-top:14px;" onclick="app.copyProblems()">Copy the list to send to Claude</button>` : ''}`;
+                this._problems = open;
+            },
+            async problemDone(id) {
+                const { error } = await supabaseClient.rpc('fms_problem_done', { p_id: id });
+                if (error) { alert('Could not save: ' + error.message); return; }
+                this.renderProblems(document.getElementById('mainContent'));
+            },
+            async copyProblems() {
+                const t = (this._problems || []).map(r => `${r.times}x | ${r.what} | ${r.page || ''} | ${r.message} | last ${r.last_at}`).join('\n');
+                try { await navigator.clipboard.writeText(t); alert('Copied.'); } catch (e) { alert('Copying did not work on this phone. Take a screenshot instead.'); }
+            },
             async renderAuditTrail(content) {
                 const role = this.data.roles[this.currentUser];
                 const isAdmin = ['budgetOwner','ed','finance','finance_manager','GrantsCompliance'].includes(role);
@@ -14840,8 +14961,8 @@ _recalcVendorTotal() {
                 } catch (e) { /* never block FMS on a failed check */ }
             },
 
-            logout() {
-                if (confirm('Are you sure you want to logout?')) {
+            async logout() {
+                if ((await uiConfirm('Are you sure you want to logout?'))) {
                     const session = localStorage.getItem('pms_user');
                     if (session && pmsAuthClient) {
                         try {
