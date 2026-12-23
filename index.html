@@ -8720,6 +8720,15 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                                 supabaseClient.from('fleet_gaps').select('*').in('found_on', fr.map(r => r.ref))]);
                             let maint = [];
                             try { const mq = await supabaseClient.from('fleet_maintenance').select('*').in('vehicle_id', fr.map(r => r.vehicle_id).filter(Boolean).concat([0])).order('done_on', { ascending: false }); if (!mq.error) maint = mq.data || []; } catch (e) { maint = []; }
+                            const ptrips = {};
+                            await Promise.all(fr.filter(r => r.portal_trip_id).map(async r => { try { ptrips[r.ref] = await this._portalTripFor(r); } catch (e) { ptrips[r.ref] = { error: e.message || String(e) }; } }));
+                            const notRead = Object.values(ptrips).find(x => x && x.error);
+                            if (notRead) alert('The Staff Portal trip could not be added to this dossier. ' + notRead.error);
+                            const located = Object.values(ptrips).filter(x => x && x.points); let exactPlaces = false;
+                            if (located.length && (exactPlaces = await this._askTripPlaces())) {
+                                for (const x of located) { try { x.map = await this._tripMap(x); } catch (e) { x.map = null; } }
+                                if (located.some(x => x.line.length > 1 && !(x.map && x.map.base))) alert('The background map could not be loaded, so the dossier shows the route without it. Check the internet and download again if you need it.');
+                            }
                             const DT = d => d ? new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
                             const box = (title, rows) => `<div style="border:1px solid #ddd;border-radius:6px;padding:8px 10px;"><div class="lbl">${title}</div>` + rows.filter(x => x[1] !== '' && x[1] != null).map(x => `<div style="font-size:12px;margin-top:3px;"><span style="color:#666;">${x[0]}:</span> <b>${x[1]}</b></div>`).join('') + '</div>';
                             const STG = { depart: 'Leaving (odometer photo)', arrive: 'Arrived at destination', fuel: 'Fuel stop', leave: 'Leaving destination', return: 'Back (odometer photo)' };
@@ -8758,6 +8767,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                                     + `<table style="width:100%;border-collapse:collapse;font-size:11px;margin-bottom:8px;"><thead><tr style="background:#f3f4f6;"><th style="text-align:left;padding:4px 6px;border:1px solid #ddd;">When</th><th style="text-align:left;padding:4px 6px;border:1px solid #ddd;">What</th><th style="text-align:left;padding:4px 6px;border:1px solid #ddd;">By</th><th style="text-align:left;padding:4px 6px;border:1px solid #ddd;">Details</th></tr></thead><tbody>`
                                     + ev.map(e => `<tr><td style="padding:4px 6px;border:1px solid #ddd;white-space:nowrap;">${D(e.at)}</td><td style="padding:4px 6px;border:1px solid #ddd;">${escHtml(e.what)}</td><td style="padding:4px 6px;border:1px solid #ddd;">${escHtml(e.by)}</td><td style="padding:4px 6px;border:1px solid #ddd;">${escHtml(e.extra)}</td></tr>`).join('')
                                     + '</tbody></table>'
+                                    + (r.portal_trip_id || ['out', 'completed', 'in_use'].includes(r.status) ? this._portalTripHtml(r, ptrips[r.ref], exactPlaces) : '')
                                     + (r.trip_notes ? `<p style="font-size:11px;margin:2px 0 6px;"><b>Trip notes:</b> ${escHtml(r.trip_notes)}</p>` : '')
                                     + gaps.map(g => `<p style="font-size:11px;margin:2px 0 6px;color:#92400E;"><b>Unrecorded distance before this trip:</b> ${KM(g.km)} (${KM(g.from_km)} to ${KM(g.to_km)}) · ${escHtml(g.status)}${g.explanation ? ': ' + escHtml(g.explanation) : ''}${g.decided_by ? ' · decided by ' + escHtml(g.decided_by) : ''}</p>`).join('')
                                     + (logs.length ? `<div class="lbl" style="margin-top:8px;">Odometer photos (${logs.length})</div>` + '<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin:6px 0 16px;page-break-inside:avoid;">' + logs.map(l => `<div style="border:1px solid #ddd;border-radius:6px;padding:6px;page-break-inside:avoid;">${l.photo && /^data:image\/|^https:\/\//.test(l.photo) ? `<img src="${l.photo}" style="width:100%;height:220px;object-fit:contain;background:#f3f4f6;border-radius:4px;">` : '<div style="height:60px;color:#999;font-size:11px;">Photo not available</div>'}<div style="font-weight:700;font-size:12px;margin-top:4px;">${escHtml(STG[l.stage] || l.stage)}: ${KM(l.reading)}</div><div style="font-size:10px;color:#777;">${D(l.logged_at)} · ${escHtml(l.logged_by || '')}</div></div>`
@@ -11195,6 +11205,94 @@ ${ppSection}
                 const r = await fetch(`${PMS_AUTH_URL}/rest/v1/${path}`, { ...(opts || {}), headers: { apikey: PMS_ANON_KEY, Authorization: `Bearer ${tk}`, 'Content-Type': 'application/json', ...((opts && opts.headers) || {}) } });
                 if (!r.ok) throw new Error(r.status === 401 ? 'Your Staff Portal sign-in has ended. Sign in to the Staff Portal again, then come back here.' : 'The Staff Portal did not answer (' + r.status + ').');
                 return r.status === 204 ? null : r.json();
+            },
+            // The linked Staff Portal trip, for the dossier. Security messages, SOS and risk notes stay in the portal.
+            async _portalTripFor(r) {
+                const id = encodeURIComponent(String(r.portal_trip_id));
+                const t = ((await this._pmsCall(`field_trips?id=eq.${id}&select=*`)) || [])[0]; if (!t) return null;
+                const safe = p => this._pmsCall(p).catch(() => []);
+                const [who, checks, atts, places] = await Promise.all([safe(`users?id=eq.${encodeURIComponent(String(t.employee_id))}&select=name`), safe(`trip_checkins?trip_id=eq.${id}&kind=eq.checkin&select=id`),
+                    safe(`trip_attachments?trip_id=eq.${id}&select=id`), safe('trip_places?status=eq.confirmed&select=name,lga,lat,lng')]);
+                let pts = [];
+                for (let o = 0; o < 10000; o += 1000) { const d = await safe(`trip_pings?trip_id=eq.${id}&select=lat,lng,accuracy,recorded_at&order=recorded_at.asc&limit=1000&offset=${o}`); pts = pts.concat(d || []); if (!d || d.length < 1000) break; }
+                pts = pts.filter(p => p.lat != null && p.lng != null && (p.accuracy == null || Number(p.accuracy) <= 500));   // a fix that is 500 m out says nothing
+                return { t, line: pts.map(p => [Number(p.lat), Number(p.lng)]), who: (who && who[0] && who[0].name) || '', checks: (checks || []).length, photos: (atts || []).length, points: pts.length, stops: this._tripStops(pts, places || [], t) };
+            },
+            // Places where the phone stayed within 300 m for 15 minutes or more, named from the places Security confirmed
+            _tripStops(pts, places, t) {
+                const km = (a, b, c, d) => { const R = x => x * Math.PI / 180; return 2 * 6371 * Math.asin(Math.sqrt(Math.sin(R(c - a) / 2) ** 2 + Math.cos(R(a)) * Math.cos(R(c)) * Math.sin(R(d - b) / 2) ** 2)); };
+                const P = pts.filter(p => p.lat != null && p.lng != null).map(p => ({ a: Number(p.lat), b: Number(p.lng), at: new Date(p.recorded_at).getTime() })), out = [];
+                for (let i = 0; i < P.length;) {
+                    let j = i; while (j + 1 < P.length && km(P[i].a, P[i].b, P[j + 1].a, P[j + 1].b) <= 0.3) j++;
+                    if (P[j].at - P[i].at >= 15 * 6e4) {
+                        const last = out[out.length - 1];
+                        if (last && km(last.a, last.b, P[i].a, P[i].b) <= 0.4 && P[i].at - last.to < 10 * 6e4) last.to = P[j].at; else out.push({ a: P[i].a, b: P[i].b, from: P[i].at, to: P[j].at });
+                        i = j + 1;
+                    } else i++;
+                }
+                out.forEach(s => {
+                    const near = places.map(p => ({ p, d: km(s.a, s.b, Number(p.lat), Number(p.lng)) })).filter(x => x.d <= 1).sort((x, y) => x.d - y.d)[0];
+                    s.name = near ? near.p.name + (near.p.lga ? ' (' + near.p.lga + ')' : '') : t.dest_lat != null && km(s.a, s.b, Number(t.dest_lat), Number(t.dest_lng)) <= 0.5 ? (t.destination || 'Destination')
+                        : t.start_lat != null && km(s.a, s.b, Number(t.start_lat), Number(t.start_lng)) <= 0.5 ? 'Starting point' : '';
+                });
+                return out;
+            },
+            _askTripPlaces() {
+                return new Promise(done => {
+                    const o = document.createElement('div'); o.id = 'tripAsk'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true');
+                    o.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:100000;display:flex;align-items:center;justify-content:center;padding:16px;';
+                    o.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:460px;width:100%;padding:22px;"><h3 style="margin:0 0 8px;">Show exact locations in this dossier?</h3>
+                        <p style="font-size:14px;color:#4B5A52;margin:0 0 16px;">The map shows exactly where staff travelled and stopped. If the trip went to a safe space or a survivor's home, leave the locations out before sharing the dossier outside RAHAMA.</p>
+                        <button class="btn btn-primary" style="width:100%;margin-bottom:10px;" data-v="0">Leave out exact locations</button><button class="btn btn-secondary" style="width:100%;" data-v="1">Include the map and exact locations</button></div>`;
+                    o.addEventListener('click', e => { const b = e.target.closest('button'); if (b) { o.remove(); done(b.dataset.v === '1'); } });
+                    document.body.appendChild(o); o.querySelector('button').focus();
+                });
+            },
+            // The route drawn on OpenStreetMap, as a picture inside the dossier. Without the background map the line and stops are still drawn.
+            async _tripMap(x) {
+                const line = x.line || []; if (line.length < 2) return null;
+                const W = 1200, H = 640, PAD = 70, T = 256, all = line.concat(x.stops.map(s => [s.a, s.b]));
+                const mx = b => (b + 180) / 360, my = a => { const r = a * Math.PI / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2; };
+                const xs = all.map(p => mx(p[1])), ys = all.map(p => my(p[0])), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+                let z = 15; while (z > 3 && ((x1 - x0) * T * 2 ** z > W - 2 * PAD || (y1 - y0) * T * 2 ** z > H - 2 * PAD)) z--;
+                const n = 2 ** z, ox = (x0 + x1) / 2 * T * n - W / 2, oy = (y0 + y1) / 2 * T * n - H / 2, at = p => [mx(p[1]) * T * n - ox, my(p[0]) * T * n - oy];
+                const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'); g.fillStyle = '#EEF2EE'; g.fillRect(0, 0, W, H);
+                const jobs = []; let ok = 0;
+                for (let tx = Math.floor(ox / T); tx <= Math.floor((ox + W) / T); tx++) for (let ty = Math.floor(oy / T); ty <= Math.floor((oy + H) / T); ty++) {
+                    if (ty < 0 || ty >= n) continue;
+                    jobs.push(new Promise(res => { const im = new Image(), end = setTimeout(() => { im.onload = im.onerror = null; res(); }, 8000); im.crossOrigin = 'anonymous';
+                        im.onload = () => { clearTimeout(end); g.drawImage(im, tx * T - ox, ty * T - oy); ok++; res(); }; im.onerror = () => { clearTimeout(end); res(); };
+                        im.src = `https://tile.openstreetmap.org/${z}/${((tx % n) + n) % n}/${ty}.png`; }));
+                }
+                await Promise.all(jobs);
+                const path = () => { g.beginPath(); line.forEach((p, i) => { const [a, b] = at(p); if (i) g.lineTo(a, b); else g.moveTo(a, b); }); g.lineJoin = g.lineCap = 'round'; };
+                path(); g.strokeStyle = '#fff'; g.lineWidth = 9; g.stroke(); path(); g.strokeStyle = '#1D4ED8'; g.lineWidth = 5; g.stroke();
+                const pin = (p, t, col) => { const [a, b] = at(p); g.beginPath(); g.arc(a, b, 17, 0, 7); g.fillStyle = col; g.fill(); g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke(); g.fillStyle = '#fff'; g.font = 'bold 18px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, a, b + 1); };
+                pin(line[line.length - 1], 'E', '#7F1D1D'); pin(line[0], 'S', '#14532D'); x.stops.forEach((s, i) => pin([s.a, s.b], String(i + 1), '#B45309'));
+                g.font = '14px Arial'; g.textAlign = 'right'; g.textBaseline = 'bottom'; const note = ok ? '© OpenStreetMap contributors' : 'Background map could not be loaded'; const w = g.measureText(note).width;
+                g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(W - w - 14, H - 24, w + 14, 24); g.fillStyle = '#333'; g.fillText(note, W - 6, H - 5);
+                try { return { src: c.toDataURL('image/jpeg', 0.86), base: ok > 0 }; } catch (e) { return null; }
+            },
+            _portalTripHtml(r, x, exact) {
+                const D = d => d ? new Date(d).toLocaleString('en-NG', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+                const head = '<div class="lbl" style="margin:12px 0 4px;">Trip record from the Staff Portal</div>', box = (t, c) => head + `<p style="font-size:12px;margin:2px 0 12px;color:${c || '#777'};">${t}</p>`;
+                if (!r.portal_trip_id) return box('No Staff Portal trip was linked to this vehicle request.');
+                if (x && x.error) return box(`The linked trip could not be read: ${escHtml(x.error)} Download the dossier again to include it.`, '#B91C1C');
+                if (!x) return box('The linked trip was not found on the Staff Portal.', '#B91C1C');
+                const t = x.t, span = (a, b) => { const m = Math.max(0, Math.round((new Date(b) - new Date(a)) / 6e4)); return (m >= 60 ? Math.floor(m / 60) + ' h ' : '') + (m % 60) + ' min'; };
+                const late = t.expected_return_at && t.ended_at ? Math.round((new Date(t.ended_at) - new Date(t.expected_return_at)) / 6e4) : 0;
+                const rows = [['Traveller', escHtml(x.who || r.requested_by || '')], ['Purpose', escHtml(t.purpose || '')], ['Destination', escHtml(t.destination || '')], ['Travelling with', escHtml(t.companions || '')],
+                    ['Transport', escHtml([t.transport_mode, t.plate_number].filter(Boolean).join(' · '))], ['Started', D(t.started_at)], ['Expected back', D(t.expected_return_at)], ['Arrived at destination', D(t.arrived_at)], ['Left destination', D(t.left_dest_at)],
+                    ['Ended', t.ended_at ? D(t.ended_at) + (late > 5 ? ' (' + span(t.expected_return_at, t.ended_at) + ' later than planned)' : '') : ''], ['Time out', t.ended_at ? span(t.started_at, t.ended_at) : ''],
+                    ['Distance by phone GPS', t.distance_km ? Number(t.distance_km).toLocaleString() + ' km' : ''], ['Safety check-ins', x.checks ? String(x.checks) : ''], ['Transport photos', x.photos ? x.photos + ', kept on the Staff Portal' : '']].filter(k => k[1]);
+                const td = 'padding:4px 6px;border:1px solid #ddd;vertical-align:top;overflow-wrap:anywhere;', th = 'text-align:left;padding:4px 6px;border:1px solid #ddd;';
+                return head + (t.status === 'active' ? '<p style="font-size:12px;margin:2px 0 6px;color:#92400E;"><b>This trip had not ended when the dossier was made.</b> Download it again after the traveller ends the trip.</p>' : '')
+                    + `<table style="width:100%;border-collapse:collapse;font-size:11px;margin-bottom:8px;"><tbody>${rows.reduce((h, k, i) => h + (i % 2 ? '' : '<tr>') + `<td style="${td}width:17%;color:#666;">${k[0]}</td><td style="${td}width:33%;"><b>${k[1]}</b></td>` + (i % 2 ? '</tr>' : ''), '')}${rows.length % 2 ? `<td style="${td}"></td><td style="${td}"></td></tr>` : ''}</tbody></table>`
+                    + (t.work_summary ? `<p style="font-size:12px;margin:2px 0 8px;white-space:pre-wrap;overflow-wrap:anywhere;"><b>What was done:</b> ${escHtml(t.work_summary)}</p>` : '')
+                    + (exact && x.map ? `<div style="page-break-inside:avoid;break-inside:avoid;margin:4px 0 8px;"><img src="${x.map.src}" alt="Map of the route travelled" style="width:100%;border:1px solid #ddd;border-radius:6px;display:block;"><div style="font-size:10px;color:#555;margin-top:3px;">S = start · E = end · numbers = the stops listed below · blue line = route recorded by the phone (straight parts are gaps in signal)</div></div>` : '')
+                    + (x.stops.length ? `<table style="width:100%;border-collapse:collapse;font-size:11px;margin-bottom:4px;"><thead><tr style="background:#f3f4f6;"><th style="${th}width:24px;">No.</th><th style="${th}">Stopped at (15 minutes or more)</th><th style="${th}">From</th><th style="${th}">To</th><th style="${th}">For</th></tr></thead><tbody>${x.stops.map((s, i) => `<tr><td style="${td}">${i + 1}</td><td style="${td}">${exact ? `<a href="https://maps.google.com/?q=${s.a.toFixed(5)},${s.b.toFixed(5)}">${escHtml(s.name || 'Place not named yet: see on map')}</a>` : escHtml(s.name || 'Place not named yet')}</td><td style="${td}">${D(s.from)}</td><td style="${td}">${D(s.to)}</td><td style="${td}">${span(s.from, s.to)}</td></tr>`).join('')}</tbody></table>`
+                        : `<p style="font-size:11px;color:#777;margin:2px 0 4px;">${x.points ? 'No stop of 15 minutes or more was recorded.' : 'No location points are on record for this trip (they are kept for 6 months).'}</p>`)
+                    + '<p style="font-size:10px;color:#777;margin:0 0 12px;">Times and places come from the traveller\'s phone. Gaps can happen where there was no signal or the phone was locked.' + (!exact && x.points ? ' The route map and exact locations were left out of this copy.' : '') + '</p>';
             },
             async _loadPortalTrips(ref) {
                 const box = document.getElementById('frTripPick'); if (!box) return;
