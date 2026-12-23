@@ -1945,7 +1945,7 @@
                     this[n] = function (...a) { const cur = this._navCur; if (cur && cur.detail) { let i = this._navStack.length - 1; while (i >= 0 && this._navStack[i].detail) i--; if (i >= 0) { this._navTo(i, true); return; } } return f.apply(this, a); }; });
                 const log = this._logAudit; if (log) this._logAudit = function (...a) { this._navWrites++; return log.apply(this, a); };
                 try { const rpc = supabaseClient.rpc.bind(supabaseClient);
-                    supabaseClient.rpc = (n, ...a) => { if (!/(_list|_get|_status|_mine|_limits|_projects|_lines|_stock|_gap|_outstanding|_lookup|_intake|_admin|_grr|_lead)$|^(my_|can_|fms_exceptions|fms_expire|ensure_|touch_)/.test(n)) this._navWrites++; return rpc(n, ...a); }; } catch (e) {}
+                    supabaseClient.rpc = (n, ...a) => { if (!/(_list|_get|_status|_mine|_limits|_projects|_lines|_stock|_gap|_outstanding|_lookup|_intake|_admin|_grr|_lead|_directory)$|^(my_|can_|fms_exceptions|fms_expire|ensure_|touch_)/.test(n)) this._navWrites++; return rpc(n, ...a); }; } catch (e) {}
                 const main = document.getElementById('mainContent');
                 main.addEventListener('input', e => { if (e.isTrusted && (e.target.tagName === 'TEXTAREA' || e.target.closest('form'))) this._navTyped = true; });
                 try { history.replaceState({ ...(history.state || {}), fmsNav: 0 }, ''); } catch (e) {}
@@ -3757,6 +3757,7 @@
                          + '<div style="font-size:11px;color:#C62828;margin-top:4px;">' + (cn.quoteExceptionDeclineReason || '').slice(0,90) + '</div></div>'
                          + '<button class="action-btn approve" onclick="app.showQuotationAnalysis(\'' + cn.refNumber + '\')" style="font-size:12px;margin-top:6px;">📊 Obtain More Quotes</button>';
                 }
+                if (!cn.poNumber && this._poReturned(cn)) return this._poReturnedCell(cn);
                 if (cn.status === 'variance_rejected') {
                     return '<button class="action-btn" onclick="app.showPOCreationForm(\'' + cn.refNumber + '\')" style="background:#FFF3E0;border-color:#E65100;color:#E65100;">⚠️ Re-source (Variance Rejected)</button><div style="font-size:11px;color:#BF360C;margin-top:4px;max-width:180px;">' + (cn.rejectionReason || '') + '</div>';
                 }
@@ -5726,7 +5727,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
             // Mirrors the RAHAMA Quotation Analysis Tool: price (lower=better),
             // panel-scored quality, delivery, warranty and financial standing are
             // min-max normalised to 0–100 and combined using policy weights.
-            // The winner is computed by the system — it cannot be overridden.
+            // (Analyses saved before vendor memory. New ones use _scoreQuotes: the score advises, people decide.)
             // ══════════════════════════════════════════════════════════════
             _qaWeights: { price: 40, quality: 30, delivery: 15, warranty: 10, financial: 5 },
             _qaQualityCriteria: [
@@ -5743,6 +5744,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 if (!cn || !cn.quotationAnalysisJson) { const { data } = await supabaseClient.from('concept_notes').select('*').eq('refNumber', refNumber).single(); cn = data || cn; }
                 try { qa = JSON.parse(cn.quotationAnalysisJson); } catch (e) {}
                 if (!qa || !Array.isArray(qa.vendors) || !qa.vendors.length) { await uiSay('No saved quotation analysis was found for this concept note.'); return; }
+                const v2 = qa.v === 2; if (v2) await this._loadVendors();
                 const m = n => '₦' + Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 });
                 const day = d => d ? new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
                 const w = qa.weights || this._qaWeights, vs = qa.vendors.slice().sort((x, y) => (y.selected ? 1 : 0) - (x.selected ? 1 : 0) || Number(y.compositeScore || 0) - Number(x.compositeScore || 0));
@@ -5764,51 +5766,35 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                         ${waiting ? fact('This PO', m(cn.poCommitteeTotal)) : ''}${fact('Quotes compared', vs.length)}${fact('Analysed by', escHtml(qa.analysedBy || '—') + (qa.analysedAt ? ' · ' + day(qa.analysedAt) : ''))}</div></div>
                     ${vs.length < 3 ? `<div style="background:#FFF8E1;border:1px solid #FFD54F;border-radius:12px;padding:14px 16px;margin-bottom:20px;font-size:14px;"><b>Fewer than 3 quotes.</b> ${cn.quoteExceptionStatus === 'approved' ? 'Exception approved by ' + escHtml(cn.quoteExceptionApprovedBy || 'the ED') + '. ' + escHtml(cn.quoteExceptionReason || '') : 'No approved exception is on record.'}</div>` : ''}
                     ${qa.awardType === 'split' ? `<div style="background:#EEF2FF;border:1px solid #C7D2FE;border-radius:12px;padding:14px 16px;margin-bottom:20px;font-size:14px;"><b>Shared between vendors.</b> ${escHtml(qa.splitJustification || '')}</div>` : ''}
-                    ${vs.map(vendor).join('')}
-                    <p style="font-size:13px;color:#5B6B62;">Score: price ${w.price}%, quality ${w.quality}%, delivery ${w.delivery}%, warranty ${w.warranty}%, financial standing ${w.financial}%.</p>
-                    <div class="btn-group" style="margin-top:16px;">${waiting && this._committeeMine(cn) ? `<button class="btn btn-primary" onclick="app.committeeSign('${refNumber}')">Sign to approve this PO</button>` : ''}
+                    ${v2 ? this._qaNotes(qa) : ''}<div id="qaVersions"></div>
+                    ${vs.map(v => v2 ? this._qaV2Card(v, qa) : vendor(v)).join('')}
+                    <p style="font-size:13px;color:#5B6B62;">${v2 ? this._qaHow(qa) : `Score: price ${w.price}%, quality ${w.quality}%, delivery ${w.delivery}%, warranty ${w.warranty}%, financial standing ${w.financial}%.`}</p>
+                    <div class="btn-group" style="margin-top:16px;">${waiting && this._committeeMine(cn) ? `<button class="btn btn-primary" onclick="app.committeeSign('${refNumber}')">Sign to approve this PO</button><button class="btn btn-secondary" onclick="app.committeeReject('${refNumber}')">Send back for editing</button>` : ''}
                         ${cn.sanctionsScreeningUrl ? `<a class="btn btn-secondary" style="text-decoration:none;" href="${escHtml(cn.sanctionsScreeningUrl)}" target="_blank" rel="noopener">Sanctions screening</a>` : ''}
                         <button class="btn btn-secondary" onclick="app._downloadQuotationAnalysis('${refNumber}')">Download</button></div>`;
-                window.scrollTo(0, 0);
+                this._poVersionsInto(refNumber, 'qaVersions'); window.scrollTo(0, 0);
             },
 
-            showQuotationAnalysis(refNumber) {
+            async showQuotationAnalysis(refNumber, fromResult) {
                 const cn = this.data.conceptNotes.find(c => c.refNumber === refNumber);
                 if (!cn) return;
                 // Only Procurement enters quotes. Everyone else, and a PO already waiting for signatures, gets the read-only view.
                 if (this.getUserRole() !== 'procurement' || cn.currentApprover === 'committee') return this.viewQuotationAnalysis(refNumber);
-                app._qaVendorCount = 3;
                 const content = document.getElementById('mainContent');
-                const qc = this._qaQualityCriteria;
-
-                const vendorCard = (id) => `
-                    <div id="qaVendor_${id}" style="background:#F8FAFC;border:1px solid #CBD5E1;border-radius:10px;padding:16px;margin-bottom:12px;">
-                        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-                            <strong style="color:#1B4D8E;font-size:13px;">Vendor ${id}</strong>
-                            ${id > 3 ? `<button type="button" onclick="app._removeQAVendor(${id})" style="background:none;border:none;color:#EF4444;cursor:pointer;font-size:13px;font-weight:600;">✕ Remove</button>` : ''}
-                        </div>
-                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px;">
-                            <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Vendor Name <span style="color:var(--danger)">*</span></label><input type="text" id="qaName_${id}" placeholder="Vendor or company name" style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;"></div>
-                            <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Phone <span style="color:var(--danger)">*</span></label><input type="text" id="qaPhone_${id}" placeholder="e.g. 08012345678" style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;"></div>
-                            <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Unit Price Quoted (₦) <span style="color:var(--danger)">*</span></label><input type="number" id="qaPrice_${id}" min="0" step="0.01" placeholder="0" style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;"></div>
-                            <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Delivery Lead Time (days) <span style="color:var(--danger)">*</span></label><input type="number" id="qaDelivery_${id}" min="0" step="1" placeholder="e.g. 7" style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;"></div>
-                            <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Warranty / After-Sales (months)</label><input type="number" id="qaWarranty_${id}" min="0" step="1" value="0" style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;"></div>
-                            <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Financial Stability / References (0–10)</label><input type="number" id="qaFinancial_${id}" min="0" max="10" step="0.5" value="5" style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;"></div>
-                            <div style="grid-column:1/-1"><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Address / Contact Details</label><textarea id="qaAddress_${id}" rows="2" placeholder="Optional" style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;resize:vertical;min-height:52px;"></textarea></div>
-                        </div>
-                        <div style="background:#EEF2FF;border:1px solid #C7D2FE;border-radius:8px;padding:12px 14px;">
-                            <div style="font-size:11px;font-weight:700;color:#1B4D8E;text-transform:uppercase;letter-spacing:.4px;margin-bottom:10px;">Panel Quality Scores (1 = Poor · 5 = Excellent)</div>
-                            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-                                ${qc.map(c => `<div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">${c.label} <span style="color:#6B7280;font-weight:400;">(${c.weight}%)</span></label><select id="qa_${c.key}_${id}" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;background:white;"><option value="1">1 — Poor</option><option value="2">2 — Below Average</option><option value="3" selected>3 — Acceptable</option><option value="4">4 — Good</option><option value="5">5 — Excellent</option></select></div>`).join('')}
-                            </div>
-                        </div>
-                    </div>`;
+                await this._loadVendors();
+                // Everything entered before comes back: just now, or saved on the concept note
+                const back = this._poReturned(cn), was = back ? this._poSentVendors(cn) : [];
+                const prev = (fromResult && app._qaResult && app._qaResult.refNumber === refNumber ? app._qaResult : this._qaSaved(cn))
+                    || (was.length ? { itemDesc: was[0].items, itemQty: was[0].qty, vendors: was.map(v => ({ name: v.name, phone: v.phone, address: v.address, price: v.amount, delivery: v.deliverDays })) } : null);
+                const rows = prev ? prev.vendors.slice() : []; while (rows.length < 3) rows.push(null);
+                app._qaVendorCount = rows.length;
 
                 content.innerHTML = `
                     <div class="header">
                         <h2>📊 Quotation Analysis</h2>
-                        <p>Enter competing quotes — the system scores them and selects the winning vendor automatically</p>
+                        <p>Enter the quotes. Vendors used before are scored on their past deliveries too.</p>
                     </div>
+                    ${back ? `<div style="background:#FEF2F2;border:1px solid #FECACA;border-radius:12px;padding:14px 16px;margin-bottom:16px;font-size:14px;color:#7F1D1D;overflow-wrap:anywhere;"><b>Returned for edit by ${escHtml(back.by)}:</b> ${escHtml(back.reason)}<div style="margin-top:4px;">Everything entered before is below. Change only what is needed.</div></div><div id="qaVersions"></div>` : ''}
 
                     <div style="background:#EEF2FF;border:1px solid #C7D2FE;border-radius:12px;padding:20px 24px;margin-bottom:24px;">
                         <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;">
@@ -5823,7 +5809,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                             </div>
                         </div>
                         <p style="font-size:12px;color:#4338CA;margin-top:12px;font-style:italic;">
-                            ℹ️ Selection is fully automated — the vendor with the highest weighted composite score wins and cannot be manually overridden. Weights: Price 40% · Quality 30% · Delivery 15% · Warranty 10% · Financial Standing 5%.
+                            ${this._qaHow()}
                         </p>
                     </div>
 
@@ -5855,9 +5841,9 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                         <div class="form-group full-width">
                             <h3 style="font-family:'Plus Jakarta Sans', sans-serif;margin:0 0 12px;">Item Being Procured</h3>
                             <div style="display:grid;grid-template-columns:2fr 1fr 1fr;gap:12px;">
-                                <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Item / Description <span style="color:var(--danger)">*</span></label><input type="text" id="qaItemDesc" placeholder="e.g. Office Renovation" style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;"></div>
-                                <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Unit</label><input type="text" id="qaItemUnit" placeholder="e.g. Lot, Each" style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;"></div>
-                                <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Quantity <span style="color:var(--danger)">*</span></label><input type="number" id="qaItemQty" min="1" step="1" value="1" style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;"></div>
+                                <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Item / Description <span style="color:var(--danger)">*</span></label><input type="text" id="qaItemDesc" value="${escHtml((prev && prev.itemDesc) || '')}" placeholder="e.g. Office Renovation" style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;"></div>
+                                <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Unit</label><input type="text" id="qaItemUnit" value="${escHtml((prev && prev.itemUnit) || '')}" placeholder="e.g. Lot, Each" style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;"></div>
+                                <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Quantity <span style="color:var(--danger)">*</span></label><input type="number" id="qaItemQty" min="1" step="1" value="${Number((prev && prev.itemQty) || 1)}" style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;"></div>
                             </div>
                         </div>
 
@@ -5867,78 +5853,333 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                                 <button type="button" onclick="app._addQAVendor()" style="padding:8px 16px;background:#EEF2FF;border:1px dashed #C7D2FE;border-radius:6px;color:#1B4D8E;font-size:13px;font-weight:600;cursor:pointer;">+ Add Another Quote</button>
                             </div>
                             <p style="color:var(--text-muted);font-size:13px;margin-bottom:16px;">A minimum of 3 quotations is required for procurements at or above ₦500,000</p>
-                            <div id="qaVendorsContainer">
-                                ${vendorCard(1)}${vendorCard(2)}${vendorCard(3)}
+                            ${this._vendorDatalist()}<div id="qaVendorsContainer">
+                                ${rows.map((v, i) => this._qaCard(i + 1, v)).join('')}
                             </div>
                         </div>
 
                         <div class="btn-group full-width">
-                            <button type="submit" class="btn btn-primary" id="qaSubmitBtn">📊 Run Analysis &amp; Select Vendor →</button>
+                            <button type="submit" class="btn btn-primary" id="qaSubmitBtn">📊 Score the quotations →</button>
                             ${app._procBase(cn) >= 500000 ? '' : `<button type="button" class="btn btn-secondary" onclick="app.showPOCreationForm('${refNumber}')">Skip — Enter PO Directly</button>`}
                             <button type="button" class="btn btn-secondary" onclick="app.goBack('approvals')">Cancel</button>
                         </div>
                     </form>`;
+                rows.forEach((v, i) => this._qaVendorPicked(i + 1));
+                if (back) this._poVersionsInto(refNumber, 'qaVersions');
             },
 
+            // ── Vendor memory: past deliveries, kept by the database (K_vendor_memory) ──
+            _QA2: { // points out of 100
+                returning: { price: 35, past: 30, technical: 10, delivery: 10, warranty: 10, financial: 5 },
+                fresh:     { price: 40, technical: 15, delivery: 10, documents: 15, warranty: 10, financial: 10 } },
+            _QA2_LABEL: { price: 'Price', past: 'Past deliveries', technical: 'Technical fit', delivery: 'Delivery time', documents: 'Documents and capacity', warranty: 'Warranty and after-sales', financial: 'Financial standing' },
+            _QA2_FIN: [[10, 'Strong: can fund the whole order, evidence seen'], [7, 'Good: can fund most of it'], [4, 'Weak: needs money up front'], [0, 'No evidence seen']],
+            _QA2_TECH: [{ key: 'sampleQuality', label: 'Meets the specification / sample quality', weight: 60 }, { key: 'technical', label: 'Technical capacity', weight: 40 }],
+            _QA2_DOCS: [['cac', 'CAC certificate seen'], ['tax', 'Tax number or clearance seen'], ['sanctions', 'Sanctions screening is clear'], ['capacity', 'Shown they can supply (references, visit or past work)']],
+            _vendorKey(s) {
+                const l = String(s || '').toLowerCase(), k = l.replace(/[^a-z0-9]+/g, ' ').replace(/\b(ltd|limited|nig|nigeria|plc)\b/g, ' ').replace(/\s+/g, '');
+                return k || l.replace(/[^a-z0-9]+/g, '');
+            },
+            async _loadVendors(force) {
+                if (this._vendorDir && !force) return this._vendorDir;
+                const { data, error } = await supabaseClient.rpc('vendor_directory');
+                if (error) { this._vendorDirErr = true; return []; }
+                this._vendorDirErr = false; this._vendorDir = Array.isArray(data) ? data : [];
+                return this._vendorDir;
+            },
+            _vendorOf(name) { const k = this._vendorKey(name); return k ? (this._vendorDir || []).find(v => v.key === k) || null : null; },
+            _vendorDatalist() { return `<datalist id="vendorNames">${(this._vendorDir || []).map(v => `<option value="${escHtml(v.name)}"></option>`).join('')}</datalist>`; },
+            _vendorBadge(name) {
+                if (!String(name || '').trim()) return '';
+                const v = this._vendorOf(name), box = (bg, c, t) => `<div style="background:${bg};color:${c};border-radius:8px;padding:8px 12px;font-size:13px;margin-top:8px;">${t}</div>`;
+                if (this._vendorDirErr) return box('#FFF4E5', '#7A4A00', 'Past deliveries could not be loaded, so this vendor is scored as new. Refresh the page and try again.');
+                const link = v && v.history && v.history.length ? ` <a href="#" style="font-weight:600;" onclick="event.preventDefault();app.showVendorHistory('${v.key}')">See past deliveries</a>` : '';
+                if (v && v.deliveries > 0) return box(v.score >= 70 ? '#E6F1EA' : v.score >= 50 ? '#FFF8E1' : '#FDECEA', v.score >= 70 ? '#14532D' : v.score >= 50 ? '#7A4A00' : '#8B1A1A',
+                    `<b>Past deliveries: ${Number(v.score).toFixed(0)} / 100</b> from ${v.deliveries} deliver${v.deliveries === 1 ? 'y' : 'ies'}.${link}`);
+                if (v && v.orders > 0) return box('#EEF2FF', '#1B4D8E', `<b>No history yet.</b> Used on ${v.orders} earlier PO${v.orders === 1 ? '' : 's'}, before deliveries were scored. Scored like a new vendor.`);
+                return box('#EEF2FF', '#1B4D8E', '<b>No history.</b> Scored on price, technical fit, delivery time and documents.');
+            },
+            showVendorHistory(key) {
+                const v = (this._vendorDir || []).find(x => x.key === key); if (!v) return;
+                const old = document.getElementById('vhOv'); if (old) old.remove();
+                const day = d => d ? new Date(d).toLocaleDateString('en-GB') : '';
+                const yn = { yes: 'yes', partly: 'partly', no: 'no' };
+                document.body.insertAdjacentHTML('beforeend', `<div id="vhOv" role="dialog" aria-modal="true" onclick="if(event.target===this)this.remove()" style="position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:100000;display:flex;align-items:center;justify-content:center;padding:16px;">
+                    <div style="background:#fff;border-radius:14px;max-width:560px;width:100%;max-height:85vh;overflow:auto;padding:20px;">
+                    <h3 style="margin:0 0 4px;overflow-wrap:anywhere;">${escHtml(v.name)}</h3><p style="font-size:14px;color:#5B6B62;margin:0 0 14px;">${Number(v.score).toFixed(0)} / 100 from ${v.deliveries} deliver${v.deliveries === 1 ? 'y' : 'ies'}. Recent ones count more.</p>
+                    ${v.history.map(h => `<div style="border-top:1px solid var(--border);padding:12px 0;font-size:14px;"><div style="display:flex;justify-content:space-between;gap:10px;"><b>${day(h.date)}</b><b>${Number(h.score).toFixed(0)} / 100</b></div>
+                        <div style="color:#5B6B62;font-size:13px;overflow-wrap:anywhere;">${escHtml(h.po || h.cn || '')}</div>
+                        <div>${h.late == null ? 'No agreed date' : h.late <= 0 ? 'On time' : h.late + ' day' + (h.late === 1 ? '' : 's') + ' late'} · full quantity: ${yn[h.quantity] || 'not recorded'} · quality met: ${yn[h.quality] || 'not recorded'} · price kept: ${h.price == null ? 'not recorded' : h.price ? 'yes' : 'no'} · documents: ${h.docs == null ? 'not recorded' : h.docs ? 'complete' : 'some missing'}${h.response ? ' · handled problems: ' + h.response + ' / 5' : ''}</div>
+                        ${h.comment ? `<div style="overflow-wrap:anywhere;">“${escHtml(h.comment)}”</div>` : ''}<div style="font-size:12px;color:#5B6B62;">Recorded by ${escHtml(h.by || '')}</div></div>`).join('')}
+                    <button class="btn btn-primary" style="width:100%;margin-top:8px;" onclick="document.getElementById('vhOv').remove()">Close</button></div></div>`);
+            },
+            _qaVendorPicked(id) {
+                const name = document.getElementById('qaName_' + id)?.value || '', v = this._vendorOf(name);
+                const ph = document.getElementById('qaPhone_' + id), ad = document.getElementById('qaAddress_' + id);
+                this._vendorFill(document.getElementById('qaName_' + id), ph, ad, v);
+                const b = document.getElementById('qaBadge_' + id), d = document.getElementById('qaDocs_' + id);
+                if (b) b.innerHTML = this._vendorBadge(name);
+                if (d) d.style.display = v && v.deliveries > 0 ? 'none' : 'block';
+            },
+            _poVendorPicked(id) {
+                const v = this._vendorOf(document.getElementById('vName_' + id)?.value), ph = document.getElementById('vPhone_' + id), ad = document.getElementById('vAddress_' + id);
+                this._vendorFill(document.getElementById('vName_' + id), ph, ad, v);
+            },
+            // A different vendor name: the phone and address of the one before must not stay behind
+            _vendorFill(nameEl, ph, ad, v) {
+                if (!nameEl) return; const key = this._vendorKey(nameEl.value), was = nameEl.dataset.key != null ? nameEl.dataset.key : this._vendorKey(nameEl.defaultValue);
+                const changed = !!was && was !== key; nameEl.dataset.key = key;
+                [[ph, v && v.phone], [ad, v && v.address]].forEach(([el, x]) => { if (el && (changed || !el.value.trim())) el.value = x || ''; });
+            },
+            _qaCard(id, v) {
+                v = v || {}; const q = v.quality || {}, docs = v.docs || {}, S = 'width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:14px;font-family:inherit;background:#fff;';
+                const L = (t, req) => `<label style="font-size:13px;font-weight:600;display:block;margin-bottom:4px;">${t}${req ? ' <span style="color:var(--danger)">*</span>' : ''}</label>`;
+                const val = x => x == null || x === '' ? '' : escHtml(String(x));
+                return `<div id="qaVendor_${id}" style="background:#F8FAFC;border:1px solid #CBD5E1;border-radius:10px;padding:16px;margin-bottom:12px;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;"><strong style="color:#1B4D8E;font-size:14px;">Vendor ${id}</strong>
+                        ${id > 2 ? `<button type="button" onclick="app._removeQAVendor(${id})" style="background:none;border:none;color:#B91C1C;cursor:pointer;font-size:14px;font-weight:600;padding:6px;">Remove</button>` : ''}</div>
+                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;">
+                        <div style="grid-column:1/-1">${L('Vendor name', 1)}<input type="text" id="qaName_${id}" list="vendorNames" autocomplete="off" value="${val(v.name)}" onchange="app._qaVendorPicked(${id})" placeholder="Type a name; vendors used before will show" style="${S}"><div id="qaBadge_${id}"></div></div>
+                        <div>${L('Phone', 1)}<input type="text" id="qaPhone_${id}" value="${val(v.phone)}" placeholder="08012345678" style="${S}"></div>
+                        <div>${L('Unit price (₦)', 1)}<input type="number" id="qaPrice_${id}" min="0" step="0.01" value="${val(v.price)}" style="${S}"></div>
+                        <div>${L('Delivery time offered (days)', 1)}<input type="number" id="qaDelivery_${id}" min="0" step="1" value="${val(v.delivery)}" placeholder="0 = same day" style="${S}"></div>
+                        <div>${L('Warranty / after-sales (months)', 1)}<input type="number" id="qaWarranty_${id}" min="0" step="1" value="${val(v.warranty)}" placeholder="0 = none" style="${S}"></div>
+                        <div>${L('Financial standing', 1)}<select id="qaFinancial_${id}" style="${S}"><option value="">Choose</option>${this._QA2_FIN.map(o => `<option value="${o[0]}"${v.financial != null && v.financial !== '' && Number(v.financial) === o[0] ? ' selected' : ''}>${o[1]}</option>`).join('')}</select></div>
+                        ${this._QA2_TECH.map(c => `<div>${L(c.label, 1)}<select id="qa_${c.key}_${id}" style="${S}"><option value="">Choose</option>${[[1, 'Poor'], [2, 'Fair'], [3, 'Good'], [4, 'Very good'], [5, 'Excellent']].map(o => `<option value="${o[0]}"${Number(q[c.key]) === o[0] ? ' selected' : ''}>${o[0]}: ${o[1]}</option>`).join('')}</select></div>`).join('')}
+                        <div style="grid-column:1/-1">${L('Address')}<textarea id="qaAddress_${id}" rows="2" style="${S}resize:vertical;">${val(v.address)}</textarea></div></div>
+                    <div id="qaDocs_${id}" style="margin-top:14px;"><div style="font-size:13px;font-weight:600;margin-bottom:6px;">Documents and capacity (new vendor)</div>
+                        ${this._QA2_DOCS.map(d => `<label style="display:flex;gap:10px;align-items:flex-start;font-size:14px;padding:6px 0;cursor:pointer;"><input type="checkbox" id="qaDoc_${d[0]}_${id}"${docs[d[0]] ? ' checked' : ''} style="width:18px;height:18px;flex:none;margin-top:1px;"><span>${d[1]}</span></label>`).join('')}</div></div>`;
+            },
+            _qaSaved(cn) { try { let q = JSON.parse(cn.quotationAnalysisJson || 'null'); if (typeof q === 'string') q = JSON.parse(q); return q && Array.isArray(q.vendors) && q.vendors.length ? q : null; } catch (e) { return null; } },
             _addQAVendor() {
                 app._qaVendorCount = (app._qaVendorCount || 3) + 1;
-                const id = app._qaVendorCount;
-                const container = document.getElementById('qaVendorsContainer');
-                if (!container) return;
-                const qc = this._qaQualityCriteria;
-                const div = document.createElement('div');
-                div.id = 'qaVendor_' + id;
-                div.style.cssText = 'background:#F8FAFC;border:1px solid #CBD5E1;border-radius:10px;padding:16px;margin-bottom:12px;';
-                div.innerHTML = `
-                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-                        <strong style="color:#1B4D8E;font-size:13px;">Vendor ${id}</strong>
-                        <button type="button" onclick="app._removeQAVendor(${id})" style="background:none;border:none;color:#EF4444;cursor:pointer;font-size:13px;font-weight:600;">✕ Remove</button>
-                    </div>
-                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px;">
-                        <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Vendor Name <span style="color:var(--danger)">*</span></label><input type="text" id="qaName_${id}" placeholder="Vendor or company name" style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;"></div>
-                        <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Phone <span style="color:var(--danger)">*</span></label><input type="text" id="qaPhone_${id}" placeholder="e.g. 08012345678" style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;"></div>
-                        <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Unit Price Quoted (₦) <span style="color:var(--danger)">*</span></label><input type="number" id="qaPrice_${id}" min="0" step="0.01" placeholder="0" style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;"></div>
-                        <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Delivery Lead Time (days) <span style="color:var(--danger)">*</span></label><input type="number" id="qaDelivery_${id}" min="0" step="1" placeholder="e.g. 7" style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;"></div>
-                        <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Warranty / After-Sales (months)</label><input type="number" id="qaWarranty_${id}" min="0" step="1" value="0" style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;"></div>
-                        <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Financial Stability / References (0–10)</label><input type="number" id="qaFinancial_${id}" min="0" max="10" step="0.5" value="5" style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;"></div>
-                        <div style="grid-column:1/-1"><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Address / Contact Details</label><textarea id="qaAddress_${id}" rows="2" placeholder="Optional" style="width:100%;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;resize:vertical;min-height:52px;"></textarea></div>
-                    </div>
-                    <div style="background:#EEF2FF;border:1px solid #C7D2FE;border-radius:8px;padding:12px 14px;">
-                        <div style="font-size:11px;font-weight:700;color:#1B4D8E;text-transform:uppercase;letter-spacing:.4px;margin-bottom:10px;">Panel Quality Scores (1 = Poor · 5 = Excellent)</div>
-                        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-                            ${qc.map(c => `<div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">${c.label} <span style="color:#6B7280;font-weight:400;">(${c.weight}%)</span></label><select id="qa_${c.key}_${id}" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;background:white;"><option value="1">1 — Poor</option><option value="2">2 — Below Average</option><option value="3" selected>3 — Acceptable</option><option value="4">4 — Good</option><option value="5">5 — Excellent</option></select></div>`).join('')}
-                        </div>
-                    </div>`;
-                container.appendChild(div);
+                const c = document.getElementById('qaVendorsContainer'); if (!c) return;
+                c.insertAdjacentHTML('beforeend', this._qaCard(app._qaVendorCount)); this._qaVendorPicked(app._qaVendorCount);
             },
-
-            _removeQAVendor(id) {
-                const el = document.getElementById('qaVendor_' + id);
-                if (el) el.remove();
-            },
-
+            _removeQAVendor(id) { const el = document.getElementById('qaVendor_' + id); if (el) el.remove(); },
             _collectQAVendors() {
-                const vendors = [];
-                const qc = this._qaQualityCriteria;
-                document.querySelectorAll('[id^="qaVendor_"]').forEach(block => {
-                    const m = block.id.match(/qaVendor_(\d+)/);
-                    if (!m) return;
-                    const id = m[1];
-                    const quality = {};
-                    qc.forEach(c => { quality[c.key] = parseFloat(document.getElementById('qa_' + c.key + '_' + id)?.value) || 0; });
-                    vendors.push({
-                        id,
-                        name:      (document.getElementById('qaName_'    + id)?.value || '').trim(),
-                        phone:     (document.getElementById('qaPhone_'   + id)?.value || '').trim(),
-                        address:   (document.getElementById('qaAddress_' + id)?.value || '').trim(),
-                        price:     parseFloat(document.getElementById('qaPrice_'     + id)?.value) || 0,
-                        delivery:  parseFloat(document.getElementById('qaDelivery_'  + id)?.value) || 0,
-                        warranty:  parseFloat(document.getElementById('qaWarranty_'  + id)?.value) || 0,
-                        financial: parseFloat(document.getElementById('qaFinancial_' + id)?.value) || 0,
-                        quality
-                    });
+                const g = (p, id) => (document.getElementById(p + '_' + id)?.value || '').trim(), num = x => x === '' ? null : Number(x);
+                return [...document.querySelectorAll('#qaVendorsContainer > [id^="qaVendor_"]')].map(b => {
+                    const id = b.id.split('_')[1], quality = {}, docs = {};
+                    this._QA2_TECH.forEach(c => { quality[c.key] = num(g('qa_' + c.key, id)); });
+                    this._QA2_DOCS.forEach(d => { docs[d[0]] = !!document.getElementById('qaDoc_' + d[0] + '_' + id)?.checked; });
+                    return { id, name: g('qaName', id), phone: g('qaPhone', id), address: g('qaAddress', id), price: num(g('qaPrice', id)), delivery: num(g('qaDelivery', id)), warranty: num(g('qaWarranty', id)), financial: num(g('qaFinancial', id)), quality, docs };
                 });
-                return vendors;
+            },
+            // Price: lowest quote ÷ this quote. Delivery: fastest ÷ this one. So a small difference costs a few points, not all of them.
+            _scoreQuotes(vendors, qty) {
+                const n = qty || 1; vendors.forEach(v => { v.totalQuoted = v.price * n; });
+                const low = Math.min(...vendors.map(v => v.totalQuoted)), fast = Math.min(...vendors.map(v => v.delivery)), longest = Math.max(...vendors.map(v => v.warranty || 0));
+                vendors.forEach(v => {
+                    const d = this._vendorOf(v.name), rated = !!(d && d.deliveries > 0);
+                    v.history = rated ? 'returning' : 'fresh'; v.pastScore = rated ? Number(d.score) : null; v.pastDeliveries = rated ? d.deliveries : 0; v.earlierOrders = d ? d.orders : 0;
+                    const out = { price: low / v.totalQuoted * 100, delivery: (fast + 1) / (v.delivery + 1) * 100,
+                        technical: this._QA2_TECH.reduce((s, c) => s + (v.quality[c.key] - 1) / 4 * c.weight, 0),
+                        // longest warranty gets full points; if nobody offers one (food, transport, services) it makes no difference
+                        warranty: longest > 0 ? (v.warranty || 0) / longest * 100 : 100, financial: v.financial * 10,
+                        past: v.pastScore, documents: this._QA2_DOCS.filter(x => v.docs[x[0]]).length / this._QA2_DOCS.length * 100 };
+                    v.parts = Object.entries(this._QA2[v.history]).map(([k, w]) => ({ k, w, raw: Math.round(out[k] * 10) / 10, points: Math.round(out[k] * w) / 100 }));
+                    v.compositeScore = Math.round(v.parts.reduce((s, p) => s + p.points, 0) * 10) / 10;
+                });
+                return vendors.reduce((b, v) => v.compositeScore > b.compositeScore || (v.compositeScore === b.compositeScore && v.totalQuoted < b.totalQuoted) ? v : b, vendors[0]);
+            },
+            async runQuotationAnalysis(event, refNumber) {
+                event.preventDefault();
+                const cn = this.data.conceptNotes.find(c => c.refNumber === refNumber); if (!cn) return;
+                const itemDesc = (document.getElementById('qaItemDesc')?.value || '').trim(), itemUnit = (document.getElementById('qaItemUnit')?.value || '').trim(), itemQty = parseInt(document.getElementById('qaItemQty')?.value) || 1;
+                if (!itemDesc) { alert('Please enter the item being procured.'); return; }
+                const vendors = this._collectQAVendors().filter(v => v.name || v.phone || v.price != null);
+                const exc = cn.quoteExceptionStatus === 'approved';
+                if (vendors.length < (exc ? 1 : 2)) { alert('At least 2 quotations are needed to compare.'); return; }
+                for (const v of vendors) {
+                    const w = v.name || 'Vendor ' + v.id;
+                    if (!v.name) { alert(`Enter the name of vendor ${v.id}.`); return; }
+                    if (!v.phone) { alert(`Enter a phone number for ${w}.`); return; }
+                    if (!(v.price > 0)) { alert(`Enter the unit price quoted by ${w}.`); return; }
+                    if (v.delivery == null || v.delivery < 0) { alert(`Enter the delivery time offered by ${w} (0 if the same day).`); return; }
+                    if (v.warranty == null || v.warranty < 0) { alert(`Enter the warranty or after-sales cover offered by ${w}, in months (0 if none).`); return; }
+                    if (v.financial == null) { alert(`Choose the financial standing of ${w}: can they fund the order before they are paid?`); return; }
+                    if (this._QA2_TECH.some(c => !v.quality[c.key])) { alert(`Choose the two technical fit scores for ${w}.`); return; }
+                }
+                const keys = vendors.map(v => this._vendorKey(v.name));
+                const twice = vendors.find((v, i) => keys.indexOf(keys[i]) !== i);
+                if (twice) { alert(`${twice.name} is entered twice. Each quotation must come from a different vendor.`); return; }
+                // Two quotes from one phone number are not really competing: allowed, but the signers are told
+                const ph = v => v.phone.replace(/\D/g, '').slice(-10), flags = [];
+                vendors.forEach((v, i) => vendors.slice(i + 1).forEach(u => { if (ph(v).length >= 7 && ph(v) === ph(u)) flags.push(`${v.name} and ${u.name} gave the same phone number.`); }));
+                vendors.forEach((v, i) => { const o = (this._vendorDir || []).find(d => d.orders > 0 && d.key !== keys[i] && !keys.includes(d.key) && ph(v).length >= 7 && String(d.phone || '').replace(/\D/g, '').slice(-10) === ph(v));
+                    if (o) flags.push(`${v.name} has the same phone number as ${o.name}, a vendor already used.`); });
+                if (flags.length && !(await uiConfirm(flags.join('\n') + '\n\nIf this is a mistake, press Cancel and correct it. If you continue, the people who sign will see this note.'))) return;
+                await this._loadVendors(true);
+                const rec = this._scoreQuotes(vendors, itemQty);
+                if (rec.totalQuoted >= 500000 && vendors.length < 3 && !exc) { alert(`This purchase (₦${rec.totalQuoted.toLocaleString()}) is ₦500,000 or more, so at least 3 quotations are needed. You have ${vendors.length}.`); return; }
+                app._qaResult = { v: 2, refNumber, itemDesc, itemUnit, itemQty, vendors, winner: rec, recommended: rec, flags, analysedBy: this.currentUser, analysedAt: new Date().toISOString() };
+                this._renderQuotationAnalysisResult(refNumber);
+            },
+            _qaPayload(r) {
+                return { v: 2, itemDesc: r.itemDesc, itemUnit: r.itemUnit, itemQty: r.itemQty, analysedBy: r.analysedBy, analysedAt: r.analysedAt, weights: this._QA2, awardType: 'single', splitJustification: null,
+                    recommendedVendor: r.recommended.name, selectedVendor: r.winner.name, awardedVendors: [r.winner.name], selectedScore: r.winner.compositeScore, choiceReason: r.choiceReason || null, flags: r.flags || [],
+                    vendors: r.vendors.map(v => ({ name: v.name, phone: v.phone, address: v.address, price: v.price, totalQuoted: v.totalQuoted, delivery: v.delivery, warranty: v.warranty, financial: v.financial, quality: v.quality, docs: v.docs,
+                        history: v.history, pastScore: v.pastScore, pastDeliveries: v.pastDeliveries, earlierOrders: v.earlierOrders, parts: v.parts, compositeScore: v.compositeScore, selected: v === r.winner })) };
+            },
+            _qaV2Card(v, qa, extra) {
+                const m = n => '₦' + Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 }), low = Math.min(...qa.vendors.map(x => Number(x.totalQuoted || 0)));
+                const rec = v.name === qa.recommendedVendor, tag = (t, bg, c) => `<span style="background:${bg};color:${c};font-size:12px;font-weight:700;padding:3px 10px;border-radius:12px;white-space:nowrap;">${t}</span>`;
+                const fact = (l, x) => `<div style="min-width:0;"><div style="font-size:12px;color:#5B6B62;">${l}</div><div style="font-size:14px;font-weight:600;overflow-wrap:anywhere;">${x}</div></div>`;
+                const hist = v.history === 'returning' ? `${Number(v.pastScore).toFixed(0)} / 100 (${v.pastDeliveries} deliver${v.pastDeliveries === 1 ? 'y' : 'ies'})` : v.earlierOrders > 0 ? 'No history yet (used before)' : 'No history';
+                const live = this._vendorOf(v.name);
+                return `<div style="background:#fff;border:${v.selected ? '2px solid #1F6F4A' : '1px solid var(--border)'};border-radius:12px;padding:16px;margin-bottom:12px;">
+                    <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap;margin-bottom:12px;"><div style="font-size:16px;font-weight:700;overflow-wrap:anywhere;">${escHtml(v.name)}</div>
+                        <div style="display:flex;gap:6px;flex-wrap:wrap;">${v.selected ? tag('Selected', '#E6F1EA', '#14532D') : ''}${rec ? tag('Highest score', '#EEF2FF', '#1B4D8E') : ''}</div></div>
+                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;">
+                        ${fact('Total quoted', m(v.totalQuoted) + (Number(v.totalQuoted) === low && qa.vendors.length > 1 ? '<div style="font-size:12px;color:#1F6F4A;">Lowest price</div>' : ''))}${fact('Score', Number(v.compositeScore).toFixed(1) + ' / 100')}
+                        ${fact('Past deliveries', hist + (live && live.history && live.history.length ? `<div><a href="#" style="font-size:12px;" onclick="event.preventDefault();app.showVendorHistory('${live.key}')">See them</a></div>` : ''))}
+                        ${fact('Unit price', m(v.price))}${fact('Delivery time', escHtml(String(v.delivery)) + ' day' + (Number(v.delivery) === 1 ? '' : 's'))}${fact('Warranty', Number(v.warranty) > 0 ? Number(v.warranty) + ' months' : 'None')}${v.financial != null ? fact('Financial standing', Number(v.financial) + ' / 10') : ''}${fact('Phone', escHtml(v.phone || '—'))}</div>
+                    <details style="margin-top:12px;"><summary style="cursor:pointer;font-size:14px;font-weight:600;color:#1B4D8E;">How the score was reached</summary>
+                        <table style="width:100%;font-size:14px;border-collapse:collapse;margin-top:8px;">${(v.parts || []).map(p => `<tr><td style="padding:6px 0;border-top:1px solid var(--border);">${this._QA2_LABEL[p.k] || p.k}</td><td style="padding:6px 0;border-top:1px solid var(--border);text-align:right;">${Number(p.points).toFixed(1)} of ${p.w}</td></tr>`).join('')}</table>
+                        ${v.history !== 'returning' ? `<div style="font-size:13px;color:#5B6B62;margin-top:8px;">${this._QA2_DOCS.map(d => (v.docs && v.docs[d[0]] ? '✓ ' : '✗ ') + d[1]).join('<br>')}</div>` : ''}</details>${extra || ''}</div>`;
+            },
+            _qaNotes(qa) {
+                const box = (bg, b, t) => `<div style="background:${bg};border:1px solid ${b};border-radius:12px;padding:14px 16px;margin-bottom:16px;font-size:14px;overflow-wrap:anywhere;">${t}</div>`;
+                return (qa.selectedVendor && qa.recommendedVendor && qa.selectedVendor !== qa.recommendedVendor ? box('#FFF8E1', '#FFD54F', `<b>Procurement chose ${escHtml(qa.selectedVendor)}, not the highest score (${escHtml(qa.recommendedVendor)}).</b> Reason: ${escHtml(qa.choiceReason || '')}`) : '')
+                    + ((qa.flags || []).length ? box('#FDECEA', '#F5B7B1', '<b>Please check:</b> ' + qa.flags.map(escHtml).join(' ')) : '');
+            },
+            _qaHow(qa) {
+                const w = qa && qa.v === 2 && qa.weights && qa.weights.fresh ? qa.weights : this._QA2, t = o => Object.entries(o).map(([k, n]) => (this._QA2_LABEL[k] || k).toLowerCase() + ' ' + n).join(', ');
+                return `Points out of 100. Vendors with past deliveries: ${t(w.returning)}. Vendors with no history: ${t(w.fresh)}. The score is advice; the people who sign decide.`;
+            },
+            _renderQuotationAnalysisResult(refNumber) {
+                const r = app._qaResult; if (!r) return;
+                const qa = this._qaPayload(r), list = r.vendors.slice().sort((a, b) => b.compositeScore - a.compositeScore);
+                document.getElementById('mainContent').innerHTML = `<div class="header"><h2>Quotation Analysis: Result</h2><p>${escHtml(r.itemDesc)} · ${r.itemQty}${r.itemUnit ? ' ' + escHtml(r.itemUnit) : ''} · ${r.vendors.length} quotations</p></div>
+                    ${this._qaNotes({ flags: qa.flags })}
+                    ${list.map(v => this._qaV2Card(Object.assign({}, qa.vendors[r.vendors.indexOf(v)], { selected: false }), qa, `<button class="btn ${v === r.recommended ? 'btn-primary' : 'btn-secondary'}" style="width:100%;margin-top:14px;" onclick="app._qaChoose('${refNumber}', ${r.vendors.indexOf(v)})">Use this vendor for the PO</button>`)).join('')}
+                    <p style="font-size:13px;color:#5B6B62;">${this._qaHow()}</p>
+                    <div class="btn-group" style="margin-top:16px;"><button class="btn btn-secondary" onclick="app.showQuotationAnalysis('${refNumber}', true)">← Edit the quotations</button><button class="btn btn-secondary" onclick="app.goBack('approvals')">Cancel</button></div>`;
+                window.scrollTo(0, 0);
+            },
+            async _qaChoose(refNumber, i) {
+                const r = app._qaResult; if (!r) return; const v = r.vendors[i]; r.choiceReason = null;
+                if (v !== r.recommended) {
+                    const why = await uiPrompt(`${r.recommended.name} has the highest score (${r.recommended.compositeScore.toFixed(1)}). ${v.name} has ${v.compositeScore.toFixed(1)}.\n\nWhy are you choosing ${v.name}? The people who sign will see this.`);
+                    if (why === null) return;
+                    if (why.trim().length < 15) { alert('Please give a fuller reason (at least 15 characters). It is shown to the people who sign.'); return; }
+                    r.choiceReason = why.trim();
+                }
+                r.winner = v; await this.acceptQuotationAnalysis(refNumber);
+            },
+            async acceptQuotationAnalysis(refNumber) {
+                const r = app._qaResult;
+                if (!r || r.refNumber !== refNumber) { alert('No analysis result found. Please run the analysis again.'); return; }
+                const json = JSON.stringify(this._qaPayload(r));
+                const { error } = await supabaseClient.from('concept_notes').update({ quotationAnalysisJson: json }).eq('refNumber', refNumber);
+                if (error) { alert('The analysis was not saved: ' + error.message); return; }
+                const cn = this.data.conceptNotes.find(c => c.refNumber === refNumber); if (cn) cn.quotationAnalysisJson = json;
+                await this._logAudit('concept_notes', refNumber, 'quotation_analysed', `${r.vendors.length} quotations compared by ${this.currentUser}. Selected: ${r.winner.name} (score ${r.winner.compositeScore}/100, total ₦${r.winner.totalQuoted.toLocaleString()}).${r.choiceReason ? ' Highest score was ' + r.recommended.name + '. Reason: ' + r.choiceReason : ''}`);
+                app._qaPrefillVendor = { name: r.winner.name, phone: r.winner.phone, address: r.winner.address, items: r.itemDesc, amount: r.winner.price, qty: r.itemQty, deliverDays: r.winner.delivery };
+                this.showPOCreationForm(refNumber);
+            },
+            // ── Sent back means edit: what was entered before, and why it came back ──
+            _poReturned(cn) {
+                if (!cn) return null;
+                if (cn.status === 'variance_rejected') return { by: 'the cost review', reason: cn.rejectionReason || '' };
+                if (cn.poCommitteeStatus === 'rejected' && cn.currentApprover === 'procurement') return { by: cn.poCommitteeRejectedBy || 'a signer', reason: cn.poCommitteeRejectReason || '' };
+                return null;
+            },
+            _poSentVendors(cn) {
+                const read = t => { try { let v = JSON.parse(t || '[]'); if (typeof v === 'string') v = JSON.parse(v); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
+                const sent = cn.poCommitteeStatus === 'rejected' && cn.status !== 'variance_rejected' ? read(cn.poCommitteeVendorsJson) : [];
+                return sent.length ? sent : read(cn.vendorsJson);
+            },
+            _poReturnedCell(cn) {
+                const b = this._poReturned(cn); if (!b) return '';
+                return `<div style="background:#FEF2F2;border:1px solid #FECACA;border-radius:8px;padding:10px 12px;max-width:260px;margin-bottom:6px;"><div style="font-size:12px;font-weight:700;color:#991B1B;">↩ Returned for edit</div><div style="font-size:12px;color:#7F1D1D;overflow-wrap:anywhere;"><b>${escHtml(b.by)}:</b> ${escHtml(b.reason)}</div></div>`
+                    + `<button class="action-btn approve" onclick="app.showPOCreationForm('${cn.refNumber}')">✏️ Edit the PO and resend</button>`
+                    + (this._qaSaved(cn) ? `<br><button class="action-btn" onclick="app.showQuotationAnalysis('${cn.refNumber}')" style="border-color:#1B4D8E;color:#1B4D8E;margin-top:6px;">📊 Edit the quotations</button>` : '');
+            },
+            async _poVersionsInto(refNumber, elId) {
+                const el = document.getElementById(elId); if (!el) return;
+                const { data } = await supabaseClient.from('po_send_backs').select('*').eq('concept_note_ref', refNumber).order('id', { ascending: false });
+                const rows = Array.isArray(data) ? data : [];
+                if (!rows.length || !document.getElementById(elId)) return;
+                document.getElementById(elId).innerHTML = `<div style="background:#fff;border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:16px;font-size:14px;"><b>Sent back before (${rows.length})</b>${rows.map(r => `<div style="border-top:1px solid var(--border);margin-top:10px;padding-top:10px;overflow-wrap:anywhere;">
+                    <div>${new Date(r.returned_at).toLocaleDateString('en-GB')} · ${escHtml(r.returned_by || '')}: ${escHtml(r.reason || '')}</div>
+                    <div style="font-size:13px;color:#5B6B62;">That version: ₦${Number(r.total || 0).toLocaleString()} · ${(r.vendors || []).map(v => escHtml(v.name || '') + ' (₦' + (Number(v.amount || 0) * (v.qty || 1)).toLocaleString() + ')').join(', ')}${(r.signed || []).length ? ' · had signed: ' + r.signed.map(s => escHtml(s.by)).join(', ') : ''}</div></div>`).join('')}</div>`;
+            },
+            // ── Delivery check on the GRR: one short set of questions per vendor ──
+            _dcNames(vendors) { const seen = {}; vendors.forEach((v, i) => { if (v.prepaidRef || v.online) return; const k = this._vendorKey(v.name); if (!k) return; (seen[k] = seen[k] || { key: k, name: v.name, idx: [], days: null }).idx.push(i); if (v.deliverDays != null && v.deliverDays !== '') seen[k].days = Math.max(seen[k].days == null ? 0 : seen[k].days, Number(v.deliverDays)); }); return Object.values(seen); },
+            _dcLagosDay(d) { return new Date(new Date(d).getTime() + 36e5).toISOString().slice(0, 10); },   // Lagos is UTC+1 all year
+            _dcHtml(cn, vendors, openIdx, last) {
+                const S = 'width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:14px;font-family:inherit;background:#fff;', today = this._dcLagosDay(new Date());
+                const L = (t, r) => `<label style="font-size:13px;font-weight:600;display:block;margin-bottom:4px;">${t}${r ? ' <span style="color:var(--danger)">*</span>' : ''}</label>`;
+                const sel = (id, opts, v) => `<select id="${id}" style="${S}" onchange="app._dcShow()"><option value="">Choose</option>${opts.map(o => `<option value="${o[0]}"${String(v) === String(o[0]) ? ' selected' : ''}>${o[1]}</option>`).join('')}</select>`;
+                this._dc = this._dcNames(vendors).filter(d => d.idx.some(i => openIdx.includes(i)));
+                if (!this._dc.length) return '';
+                return `<div class="form-group full-width"><h3 style="font-family:'Plus Jakarta Sans', sans-serif;margin-bottom:6px;">How did the delivery go?</h3>
+                    <p style="color:var(--text-muted);font-size:14px;margin-bottom:14px;">These answers are kept against the vendor and used to score them next time. They also print on the GRR, which the requester signs.</p>
+                    ${this._dc.map((d, n) => { const p = ((last && last.vendorChecks) || []).find(x => this._vendorKey(x.name) === d.key) || {};
+                        d.agreed = d.days != null && cn.poGeneratedAt ? this._dcLagosDay(new Date(new Date(cn.poGeneratedAt).getTime() + d.days * 864e5)) : '';
+                        return `<div id="dc_${n}" style="background:#fff;border:1px solid var(--border);border-radius:10px;padding:16px;margin-bottom:12px;"><div style="font-weight:700;margin-bottom:12px;overflow-wrap:anywhere;">${escHtml(d.name)}</div>
+                        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;">
+                        <div>${L('Delivery date agreed')}<input type="date" id="dcAgreed_${n}" value="${p.agreedDate || d.agreed}" onchange="app._dcShow()" style="${S}"><div style="font-size:12px;color:#5B6B62;margin-top:4px;">${d.agreed ? 'From the PO. Change it only if a new date was agreed.' : 'Leave empty if no date was agreed.'}</div></div>
+                        <div>${L('Date delivered', 1)}<input type="date" id="dcDone_${n}" max="${today}" value="${p.deliveredDate || today}" onchange="app._dcShow()" style="${S}"><div id="dcLate_${n}" style="font-size:13px;font-weight:600;margin-top:4px;"></div></div>
+                        <div>${L('Did everything due arrive?', 1)}${sel('dcQty_' + n, [['yes', 'Yes, everything due now'], ['partly', 'Some is missing'], ['no', 'Most is missing']], p.quantity)}</div>
+                        <div>${L('Final price same as the quote?', 1)}${sel('dcPrice_' + n, [['1', 'Yes, no extra charges'], ['0', 'No, extra was charged']], p.priceOk == null ? '' : p.priceOk ? 1 : 0)}</div>
+                        <div>${L('Invoice, waybill and receipt?', 1)}${sel('dcDocs_' + n, [['1', 'All given'], ['0', 'Some missing']], p.docsOk == null ? '' : p.docsOk ? 1 : 0)}</div>
+                        <div>${L('How well did they handle problems?', 1)}${sel('dcResp_' + n, [['none', 'No problems came up'], [5, '5: Very well'], [4, '4: Well'], [3, '3: Fairly'], [2, '2: Badly'], [1, '1: Very badly']], p.name ? (p.response || 'none') : '')}</div>
+                        <div style="grid-column:1/-1">${L('What happened?')}<textarea id="dcNote_${n}" rows="2" placeholder="Needed if anything was late, missing, poor or badly handled" style="${S}resize:vertical;">${escHtml(p.comment || '')}</textarea></div></div></div>`; }).join('')}</div>`;
+            },
+            _dcLate(n) { const a = document.getElementById('dcAgreed_' + n)?.value, d = document.getElementById('dcDone_' + n)?.value; return a && d ? Math.round((new Date(d) - new Date(a)) / 864e5) : null; },
+            _dcShow() {
+                (this._dc || []).forEach((d, n) => {
+                    const box = document.getElementById('dc_' + n); if (!box) return;
+                    box.style.display = d.idx.some(i => (parseFloat(document.getElementById('vReceiving_' + (i + 1))?.value) || 0) > 0) ? 'block' : 'none';
+                    const l = this._dcLate(n), el = document.getElementById('dcLate_' + n);
+                    if (el) { el.textContent = l == null ? '' : l <= 0 ? 'On time' : l + ' day' + (l === 1 ? '' : 's') + ' late'; el.style.color = l > 0 ? '#A32A12' : '#1F6F4A'; }
+                });
+            },
+            // Returns the answers for the vendors in this delivery, or null after telling the officer what is missing
+            _dcCollect(activeLines) {
+                const out = [];
+                for (let n = 0; n < (this._dc || []).length; n++) {
+                    const d = this._dc[n], lines = activeLines.filter(v => d.idx.includes(v.vendorIndex)); if (!lines.length) continue;
+                    const g = p => document.getElementById(p + '_' + n)?.value || '', stop = t => { alert(t); document.getElementById('dc_' + n)?.scrollIntoView({ block: 'center' }); return null; };
+                    if (!g('dcDone')) return stop(`Enter the date ${d.name} delivered.`);
+                    if (g('dcDone') > this._dcLagosDay(new Date())) return stop('The delivery date cannot be in the future.');
+                    if (!g('dcQty') || !g('dcPrice') || !g('dcDocs') || !g('dcResp')) return stop(`Answer all the delivery questions for ${d.name}.`);
+                    const quality = lines.some(v => v.quality === 'Poor') ? 'no' : lines.some(v => v.quality !== 'Good') ? 'partly' : 'yes';
+                    const c = { name: d.name, agreedDate: g('dcAgreed') || null, poAgreedDate: d.agreed || null, deliveredDate: g('dcDone'), quantity: g('dcQty'), quality, priceOk: g('dcPrice') === '1', docsOk: g('dcDocs') === '1', response: g('dcResp') === 'none' ? null : Number(g('dcResp')), comment: g('dcNote').trim() };
+                    const bad = this._dcLate(n) > 0 || c.quantity !== 'yes' || quality !== 'yes' || !c.priceOk || !c.docsOk || (c.response && c.response <= 2) || (d.agreed && c.agreedDate !== d.agreed);
+                    if (bad && c.comment.length < 5) return stop(`Say briefly what happened with ${d.name}. ${d.agreed && c.agreedDate !== d.agreed ? 'The agreed date is different from the PO.' : 'Something was late, missing, poor or badly handled.'}`);
+                    out.push(c);
+                }
+                return out;
+            },
+            _dcPrint(cn, only) {
+                let rounds = []; try { rounds = JSON.parse(cn.receivedJson || '[]'); if (typeof rounds === 'string') rounds = JSON.parse(rounds); } catch (e) {}
+                const rows = (Array.isArray(rounds) ? rounds : []).flatMap(r => (r.vendorChecks || []).filter(c => !only || this._vendorKey(c.name) === this._vendorKey(only)).map(c => ({ r, c }))); if (!rows.length) return '';
+                const day = d => d ? new Date(d).toLocaleDateString('en-GB') : 'none agreed', yn = { yes: 'Yes', partly: 'Partly', no: 'No' };
+                return `<div style="break-inside:avoid;margin:14px 0;"><div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#555;margin-bottom:6px;">Delivery check</div>
+                    <table style="width:100%;border-collapse:collapse;font-size:11px;"><thead><tr>${['Vendor', 'Agreed', 'Delivered', 'All arrived', 'Quality met', 'Price kept', 'Documents', 'Problems handled', 'Note'].map(t => `<th style="text-align:left;padding:6px;">${t}</th>`).join('')}</tr></thead><tbody>
+                    ${rows.map(({ c }) => `<tr>${[escHtml(c.name), day(c.agreedDate) + (c.poAgreedDate && c.poAgreedDate !== c.agreedDate ? '<br>(PO: ' + day(c.poAgreedDate) + ')' : ''), day(c.deliveredDate), yn[c.quantity] || '', yn[c.quality] || '', c.priceOk ? 'Yes' : 'No', c.docsOk ? 'Complete' : 'Some missing', c.response ? c.response + ' / 5' : 'None came up', escHtml(c.comment || '')].map(t => `<td style="padding:6px;border-bottom:1px solid #ddd;vertical-align:top;">${t}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+            },
+            _downloadQaV2(cn, qa) {
+                const money = n => '₦' + Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 }), day = d => d ? new Date(d).toLocaleDateString('en-GB') : '—';
+                const f = (l, v) => `<div><div style="font-size:10px;color:#666;">${l}</div><b>${v}</b></div>`;
+                const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Quotation Analysis ${escHtml(cn.refNumber)}</title><style>body{font-family:Arial,sans-serif;margin:36px;color:#111;font-size:13px}h1{font-size:20px;color:#285B3C;margin:0}table{width:100%;border-collapse:collapse;margin-top:12px;font-size:12px}th{background:#285B3C;color:#fff;padding:8px;text-align:left}td{padding:8px;border-bottom:1px solid #ddd;vertical-align:top}.g{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:18px 0}@media print{body{margin:16px}button{display:none}}</style></head><body>
+                    <button onclick="window.print()" style="margin-bottom:16px;padding:10px 20px;">Print / Save as PDF</button><h1>Quotation Analysis Report</h1><div>RAHAMA Girl Child and Women Empowerment Initiative</div>
+                    <div class="g">${f('Concept note', escHtml(cn.refNumber))}${f('Activity', escHtml(cn.activityTitle || ''))}${f('Project', escHtml(cn.projectCode || ''))}${f('Item', escHtml(qa.itemDesc || ''))}${f('Quantity', escHtml(String(qa.itemQty || 1) + (qa.itemUnit ? ' ' + qa.itemUnit : '')))}${f('Approved amount', money(cn.estimatedCost))}${f('Selected vendor', escHtml(qa.selectedVendor || ''))}${f('Analysed by', escHtml(qa.analysedBy || ''))}${f('Date', day(qa.analysedAt))}</div>
+                    ${this._qaV2Table(qa, money)}</body></html>`;
+                const url = window.URL.createObjectURL(new Blob([html], { type: 'text/html' })), a = document.createElement('a');
+                a.href = url; a.download = `${cn.refNumber}_Quotation_Analysis.html`; document.body.appendChild(a); a.click(); a.remove(); window.URL.revokeObjectURL(url);
+            },
+            _qaV2Table(qa, money) {
+                return `<table><thead><tr><th>Vendor</th><th>Unit price</th><th>Total quoted</th><th>Delivery</th><th>Warranty</th><th>Financial standing</th><th>Past deliveries</th><th>How the points were given</th><th>Score</th><th>Outcome</th></tr></thead><tbody>
+                    ${qa.vendors.map(v => `<tr${v.selected ? ' style="background:#ECFDF5;"' : ''}><td><b>${escHtml(v.name)}</b><br>${escHtml(v.phone || '')}</td><td>${money(v.price)}</td><td><b>${money(v.totalQuoted)}</b></td><td>${v.delivery} days</td><td>${Number(v.warranty) > 0 ? Number(v.warranty) + ' months' : 'None'}</td><td>${v.financial != null ? Number(v.financial) + ' / 10' : '—'}</td>
+                    <td>${v.history === 'returning' ? Number(v.pastScore).toFixed(0) + ' / 100 (' + v.pastDeliveries + ')' : 'No history'}</td><td style="font-size:10px;">${(v.parts || []).map(p => (this._QA2_LABEL[p.k] || p.k) + ' ' + Number(p.points).toFixed(1) + '/' + p.w).join('<br>')}</td>
+                    <td><b>${Number(v.compositeScore).toFixed(1)}</b></td><td>${v.selected ? '<b>SELECTED</b>' : v.name === qa.recommendedVendor ? 'Highest score' : 'Not selected'}</td></tr>`).join('')}</tbody></table>
+                    ${qa.selectedVendor !== qa.recommendedVendor ? `<p style="font-size:12px;"><b>Reason for not choosing the highest score:</b> ${escHtml(qa.choiceReason || '')}</p>` : ''}${(qa.flags || []).length ? `<p style="font-size:12px;"><b>Noted:</b> ${qa.flags.map(escHtml).join(' ')}</p>` : ''}
+                    <p style="font-size:11px;color:#666;">${this._qaHow(qa)}</p>`;
             },
 
             // Min-max normalise a set of values to 0–100.
@@ -5990,123 +6231,19 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 return { vendors, winner, lowestTotal, highestTotal, saving: highestTotal - lowestTotal };
             },
 
-            async runQuotationAnalysis(event, refNumber) {
-                event.preventDefault();
-                const cn = this.data.conceptNotes.find(c => c.refNumber === refNumber);
-                if (!cn) return;
-
-                const itemDesc = (document.getElementById('qaItemDesc')?.value || '').trim();
-                const itemUnit = (document.getElementById('qaItemUnit')?.value || '').trim();
-                const itemQty  = parseInt(document.getElementById('qaItemQty')?.value) || 1;
-                if (!itemDesc) { alert('Please enter the item / description being procured.'); return; }
-
-                const vendors = this._collectQAVendors();
-                if (vendors.length < 2) { alert('At least 2 quotations are needed to run a comparison.'); return; }
-                if (vendors.some(v => !v.name))  { alert('Each quotation must have a vendor name.'); return; }
-                if (vendors.some(v => !v.phone)) { alert('Each quotation must have a phone number.'); return; }
-                if (vendors.some(v => !v.price || v.price <= 0)) { alert('Each quotation must have a unit price greater than zero.'); return; }
-
-                const result = this._computeQuotationAnalysis(vendors, itemQty);
-
-                // Three-quote rule applies to the winning total
-                const QUOTE_THRESHOLD = 500000;
-                if (result.winner.totalQuoted >= QUOTE_THRESHOLD && vendors.length < 3) {
-                    alert(`This procurement (₦${result.winner.totalQuoted.toLocaleString()}) is at or above ₦500,000. At least 3 quotations are required — you have ${vendors.length}. Please add more.`);
-                    return;
-                }
-
-                app._qaResult = { refNumber, itemDesc, itemUnit, itemQty, ...result, analysedBy: this.currentUser, analysedAt: new Date().toISOString() };
-                this._renderQuotationAnalysisResult(refNumber);
-            },
-
-            _renderQuotationAnalysisResult(refNumber) {
-                const r = app._qaResult;
-                if (!r) return;
-                const w = this._qaWeights;
-                const qc = this._qaQualityCriteria;
-                const content = document.getElementById('mainContent');
-                const money = n => '₦' + Number(n).toLocaleString(undefined, {minimumFractionDigits:2, maximumFractionDigits:2});
-                const vs = r.vendors;
-
-                const headRow = vs.map(v => `<th style="color:#fff;padding:10px 12px;text-align:right;${v===r.winner?'background:#047857;':''}">${escHtml(v.name)}${v===r.winner?' ★':''}</th>`).join('');
-                const row = (label, cells, bold) => `<tr><td style="padding:9px 12px;border-bottom:1px solid #E5E7EB;font-weight:${bold?'700':'500'};">${label}</td>${cells.map((c,i) => `<td style="padding:9px 12px;border-bottom:1px solid #E5E7EB;text-align:right;font-weight:${bold?'700':'400'};${vs[i]===r.winner?'background:#ECFDF5;':''}">${c}</td>`).join('')}</tr>`;
-
-                content.innerHTML = `
-                    <div class="header">
-                        <h2>📊 Quotation Analysis — Result</h2>
-                        <p>${r.itemDesc} · Qty ${r.itemQty}${r.itemUnit ? ' ' + r.itemUnit : ''} · ${vs.length} quotations compared</p>
-                    </div>
-
-                    <div style="background:linear-gradient(135deg,#047857,#065F46);color:white;border-radius:12px;padding:24px 28px;margin-bottom:24px;">
-                        <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;opacity:.85;margin-bottom:6px;">★ Automatically Selected Vendor</div>
-                        <div style="font-size:26px;font-weight:700;font-family:'Plus Jakarta Sans', sans-serif;margin-bottom:8px;">${r.winner.name}</div>
-                        <div style="display:flex;gap:32px;flex-wrap:wrap;font-size:13px;">
-                            <div><div style="opacity:.8;font-size:11px;text-transform:uppercase;">Composite Score</div><div style="font-size:18px;font-weight:700;">${r.winner.compositeScore.toFixed(1)} / 100</div></div>
-                            <div><div style="opacity:.8;font-size:11px;text-transform:uppercase;">Total Quoted</div><div style="font-size:18px;font-weight:700;">${money(r.winner.totalQuoted)}</div></div>
-                            <div><div style="opacity:.8;font-size:11px;text-transform:uppercase;">Quality Score</div><div style="font-size:18px;font-weight:700;">${r.winner.qualityScore10.toFixed(1)} / 10</div></div>
-                            <div><div style="opacity:.8;font-size:11px;text-transform:uppercase;">Saving vs Highest</div><div style="font-size:18px;font-weight:700;">${money(r.highestTotal - r.winner.totalQuoted)}</div></div>
-                        </div>
-                        <p style="font-size:12px;opacity:.85;margin-top:14px;font-style:italic;">Selected automatically by highest weighted composite score. This selection cannot be manually overridden.</p>
-                    </div>
-
-                    <h3 style="font-family:'Plus Jakarta Sans', sans-serif;margin-bottom:12px;">Price Comparison</h3>
-                    <div class="table-container" style="margin-bottom:28px;"><table style="width:100%;border-collapse:collapse;font-size:13px;">
-                        <thead><tr style="background:#1B4D8E;color:#fff;font-size:11px;text-transform:uppercase;letter-spacing:.5px;">
-                            <th style="color:#fff;padding:10px 12px;text-align:left;">Criterion</th>${headRow}
-                        </tr></thead>
-                        <tbody>
-                            ${row('Unit Price', vs.map(v => money(v.price)))}
-                            ${row('Quantity', vs.map(() => r.itemQty))}
-                            ${row('Total Quoted Value', vs.map(v => money(v.totalQuoted)), true)}
-                            ${row('Saving vs Highest', vs.map(v => money(r.highestTotal - v.totalQuoted)))}
-                        </tbody>
-                    </table></div>
-
-                    <h3 style="font-family:'Plus Jakarta Sans', sans-serif;margin-bottom:12px;">Quality Scoring (Panel, 1–5)</h3>
-                    <div class="table-container" style="margin-bottom:28px;"><table style="width:100%;border-collapse:collapse;font-size:13px;">
-                        <thead><tr style="background:#1B4D8E;color:#fff;font-size:11px;text-transform:uppercase;letter-spacing:.5px;">
-                            <th style="color:#fff;padding:10px 12px;text-align:left;">Sub-Criterion (weight)</th>${headRow}
-                        </tr></thead>
-                        <tbody>
-                            ${qc.map(c => row(`${c.label} (${c.weight}%)`, vs.map(v => v.quality[c.key].toFixed(0)))).join('')}
-                            ${row('Composite Quality (out of 5)', vs.map(v => v.qualityScore5.toFixed(2)), true)}
-                            ${row('Quality Score (out of 10)', vs.map(v => v.qualityScore10.toFixed(1)), true)}
-                        </tbody>
-                    </table></div>
-
-                    <h3 style="font-family:'Plus Jakarta Sans', sans-serif;margin-bottom:12px;">Weighted Scoring &amp; Recommendation</h3>
-                    <div class="table-container" style="margin-bottom:28px;"><table style="width:100%;border-collapse:collapse;font-size:13px;">
-                        <thead><tr style="background:#1B4D8E;color:#fff;font-size:11px;text-transform:uppercase;letter-spacing:.5px;">
-                            <th style="color:#fff;padding:10px 12px;text-align:left;">Criterion (weight)</th>${headRow}
-                        </tr></thead>
-                        <tbody>
-                            ${row(`Price Competitiveness (${w.price}%)`, vs.map(v => v.norm.price.toFixed(1)))}
-                            ${row(`Quality Rating (${w.quality}%)`, vs.map(v => v.norm.quality.toFixed(1)))}
-                            ${row(`Delivery Lead Time (${w.delivery}%)`, vs.map(v => `${v.norm.delivery.toFixed(1)} <span style="color:#6B7280;font-size:11px;">(${v.delivery}d)</span>`))}
-                            ${row(`Warranty / After-Sales (${w.warranty}%)`, vs.map(v => `${v.norm.warranty.toFixed(1)} <span style="color:#6B7280;font-size:11px;">(${v.warranty}m)</span>`))}
-                            ${row(`Financial Stability (${w.financial}%)`, vs.map(v => `${v.norm.financial.toFixed(1)} <span style="color:#6B7280;font-size:11px;">(${v.financial}/10)</span>`))}
-                        </tbody>
-                        <tfoot><tr style="background:#ECFDF5;">
-                            <td style="padding:12px;font-weight:700;color:#065F46;">COMPOSITE SCORE (out of 100)</td>
-                            ${vs.map(v => `<td style="padding:12px;text-align:right;font-weight:700;font-size:15px;color:${v===r.winner?'#047857':'#6B7280'};">${v.compositeScore.toFixed(1)}${v===r.winner?' ★':''}</td>`).join('')}
-                        </tr></tfoot>
-                    </table></div>
-
-                    <div class="btn-group" style="flex-wrap:wrap;gap:10px;">
-                        <button class="btn btn-primary" onclick="app.acceptQuotationAnalysis('${refNumber}')">✓ Use ${r.winner.name} for PO →</button>
-                        <button class="btn btn-secondary" onclick="app._downloadQuotationAnalysis('${refNumber}')" style="border-color:#1B4D8E;color:#1B4D8E;">⬇ Download Analysis Report</button>
-                        <button class="btn btn-secondary" onclick="app.showQuotationAnalysis('${refNumber}')">← Revise Quotations</button>
-                        <button class="btn btn-secondary" onclick="app.goBack('approvals')">Cancel</button>
-                    </div>`;
-            },
-
             // Download the quotation analysis as a branded, printable HTML report.
             // Works from the live in-memory result, or rebuilds from the saved record
             // on the concept note so it can be retrieved any time afterwards.
             async _downloadQuotationAnalysis(refNumber) {
                 let r = null;
 
-                if (app._qaResult && app._qaResult.refNumber === refNumber) {
+                {
+                    let c2 = this.data.conceptNotes.find(c => c.refNumber === refNumber);
+                    if (!c2 || !c2.quotationAnalysisJson) c2 = (await supabaseClient.from('concept_notes').select('*').eq('refNumber', refNumber).single()).data || c2;
+                    const q2 = c2 && this._qaSaved(c2);
+                    if (q2 && q2.v === 2) return this._downloadQaV2(c2, q2);
+                }
+                if (app._qaResult && app._qaResult.refNumber === refNumber && app._qaResult.v !== 2) {
                     r = app._qaResult;
                 } else {
                     let cn = this.data.conceptNotes.find(c => c.refNumber === refNumber);
@@ -6260,56 +6397,6 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 window.URL.revokeObjectURL(url);
             },
 
-            async acceptQuotationAnalysis(refNumber, splitIdx, splitReason) {
-                const r = app._qaResult;
-                if (!r) { alert('No analysis result found. Please run the analysis again.'); return; }
-                // splitIdx: indices of vendors being awarded when the work is shared
-                // between several suppliers (e.g. three radio stations, each covering
-                // a different area). The comparison still stands — it documents that
-                // quotes were obtained; the award simply isn't winner-takes-all.
-                const isSplit  = Array.isArray(splitIdx) && splitIdx.length > 1;
-                const awarded  = isSplit ? splitIdx.map(i => r.vendors[i]).filter(Boolean) : [r.winner];
-                try {
-                    const payload = {
-                        itemDesc: r.itemDesc, itemUnit: r.itemUnit, itemQty: r.itemQty,
-                        analysedBy: r.analysedBy, analysedAt: r.analysedAt,
-                        weights: this._qaWeights,
-                        awardType: isSplit ? 'split' : 'single',
-                        splitJustification: isSplit ? (splitReason || '') : null,
-                        awardedVendors: awarded.map(v => v.name),
-                        selectedVendor: isSplit ? awarded.map(v => v.name).join(' | ') : r.winner.name,
-                        selectedScore: Number(r.winner.compositeScore.toFixed(2)),
-                        vendors: r.vendors.map(v => ({
-                            name: v.name, phone: v.phone, address: v.address,
-                            price: v.price, totalQuoted: v.totalQuoted,
-                            delivery: v.delivery, warranty: v.warranty, financial: v.financial,
-                            quality: v.quality,
-                            qualityScore10: Number(v.qualityScore10.toFixed(2)),
-                            compositeScore: Number(v.compositeScore.toFixed(2)),
-                            selected: awarded.includes(v)
-                        }))
-                    };
-                    const { error } = await supabaseClient.from('concept_notes')
-                        .update({ quotationAnalysisJson: JSON.stringify(payload) })
-                        .eq('refNumber', refNumber);
-                    if (error) throw error;
-
-                    const cnIdx = this.data.conceptNotes.findIndex(c => c.refNumber === refNumber);
-                    if (cnIdx !== -1) this.data.conceptNotes[cnIdx].quotationAnalysisJson = JSON.stringify(payload);
-
-                    await this._logAudit('concept_notes', refNumber, 'quotation_analysed',
-                        `${r.vendors.length} quotations compared by ${this.currentUser}. Selected: ${r.winner.name} (score ${r.winner.compositeScore.toFixed(1)}/100, total ${r.winner.totalQuoted.toLocaleString()}).`);
-                } catch(e) {
-                    if (!(await uiConfirm('Could not save the analysis record: ' + e.message + '\n\nThe quotationAnalysisJson column may be missing from your concept_notes table.\n\nContinue to PO creation anyway?'))) return;
-                }
-                app._qaPrefillVendors = awarded.map(v => ({
-                    name: v.name, phone: v.phone, address: v.address,
-                    items: r.itemDesc, amount: v.price, qty: r.itemQty
-                }));
-                app._qaPrefillVendor = app._qaPrefillVendors[0];
-                this.showPOCreationForm(refNumber);
-            },
-
             // ══════════════════════════════════════════════════════════════
             // STAGE 1 — CREATE & SHARE PURCHASE ORDER (before anything is bought)
             // Vendor pricing entered and locked here; PO generated & shared with
@@ -6327,6 +6414,8 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     return;
                 }
                 app._vendorCount = 1;
+                if (!this._vendorDir && !this._vendorDirErr) this._loadVendors().then(() => { const d = document.getElementById('vendorNames'); if (d) d.outerHTML = this._vendorDatalist(); });
+                const back = !cn.poNumber || cn.poCommitteeStatus === 'rejected' ? this._poReturned(cn) : null;
                 // Pre-filled from a completed quotation analysis, if one was just run
                 let pf = app._qaPrefillVendor || null;
                 app._qaPrefillVendor = null;
@@ -6337,21 +6426,29 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 if (isEdit) {
                     try { if (cn.vendorsJson) existingVendors = JSON.parse(cn.vendorsJson); } catch(e) {}
                     if (existingVendors.length) pf = existingVendors[0];
+                } else {
+                    // Sent back, refused by Finance, or cancelled: start from what was entered, not from a blank form
+                    const was = this._poSentVendors(cn);
+                    if (was.length && !pf) { existingVendors = was; pf = was[0]; }
+                    else if (was.length && pf) {
+                        const same = was.findIndex(v => this._vendorKey(v.name) === this._vendorKey(pf.name));
+                        // new quotations: price, quantity and delivery come from them; the item list and reference stay
+                        if (same !== -1) { const w = was[same]; pf = Object.assign({}, w, pf, { items: w.items || pf.items, address: pf.address || w.address, invoiceNo: w.invoiceNo }); existingVendors = [pf].concat(was.filter((_, x) => x !== same)); }
+                        else if (was.length > 1) existingVendors = [pf].concat(was.slice(1));
+                    }
                 }
+                if (back && cn.poNumber) { const was = this._poSentVendors(cn); if (was.length) { existingVendors = was; pf = was[0]; } }
                 const content = document.getElementById('mainContent');
 
                 content.innerHTML = `
                     <div class="header">
-                        <h2>${isEdit ? 'Edit Purchase Order' : 'Create Purchase Order'}</h2>
-                        <p>${isEdit ? 'Amending ' + (cn.poNumber||'') + ' — no signatures have been recorded yet, so this PO can still be changed' : 'Enter vendor(s) and agreed pricing, then generate and share the PO before any purchase is made'}</p>
+                        <h2>${isEdit || back ? 'Edit Purchase Order' : 'Create Purchase Order'}</h2>
+                        <p>${back ? 'Change only what is needed, then send it again' : isEdit ? 'Amending ' + (cn.poNumber||'') + ' — no signatures have been recorded yet, so this PO can still be changed' : 'Enter vendor(s) and agreed pricing, then generate and share the PO before any purchase is made'}</p>
                     </div>
 
-                    ${cn.status === 'variance_rejected' && cn.rejectionReason ? `
-                    <div style="background:#FFEBEE;border:2px solid #FFCDD2;border-radius:12px;padding:20px 24px;margin-bottom:24px;">
-                        <div style="font-weight:700;color:#B71C1C;font-size:14px;margin-bottom:8px;">&#x274C; Variance Rejected by Budget Owner &#x2014; Action Required</div>
-                        <p style="color:#C62828;font-size:13px;">${escHtml(cn.rejectionReason)}</p>
-                        <p style="font-size:12px;color:#B71C1C;margin-top:8px;font-style:italic;">Please re-source at or within the original estimated budget and resubmit.</p>
-                    </div>` : ''}
+                    ${back ? `<div style="background:#FEF2F2;border:1px solid #FECACA;border-radius:12px;padding:14px 16px;margin-bottom:16px;font-size:14px;color:#7F1D1D;overflow-wrap:anywhere;"><b>Returned for edit by ${escHtml(back.by)}:</b> ${escHtml(back.reason)}
+                        <div style="margin-top:4px;">When you send it again, everyone signs again, because the vendor or price may have changed.</div>
+                        ${this._qaSaved(cn) ? `<button type="button" class="btn btn-secondary" style="margin-top:10px;" onclick="app.showQuotationAnalysis('${refNumber}')">Edit the quotations instead</button>` : ''}</div><div id="poVersions"></div>` : ''}
 
                     <div style="background:#EEF2FF;border:1px solid #C7D2FE;border-radius:12px;padding:20px 24px;margin-bottom:24px;">
                         <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;">
@@ -6369,7 +6466,6 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                             ℹ️ The price you enter per vendor below is locked once the PO is generated. Purchases over ₦500,000 require at least 3 vendor quotes. If the total exceeds the approved amount, it goes to the Budget Owner (and the ED above her limit) for approval before a PO can be generated. Above ₦1,000,000 the ED approves the quotation analysis, and above ₦5,000,000 the procurement committee signs, before the PO is created.
                         </p>
                     </div>
-                    ${cn.poCommitteeStatus === 'rejected' && !cn.poNumber ? `<div style="background:#FEF2F2;border-left:4px solid #B91C1C;padding:10px 14px;border-radius:8px;margin:0 0 16px;font-size:13px;"><b>Sent back by the procurement committee (${escHtml(cn.poCommitteeRejectedBy || '')}):</b> ${escHtml(cn.poCommitteeRejectReason || '')}</div>` : ''}
                     <div style="background:#EEF2FF;border:1px solid #C7D2FE;border-radius:8px;padding:10px 14px;margin:0 0 16px;font-size:12px;color:#3730A3;">
                         🏛️ When this PO takes the concept note above ₦1,000,000 (all its POs together), it is approved before it is created: the ED approves the quotation analysis above ₦1m; the procurement committee (Finance, Budget Owner, ED) signs above ₦5m; M&amp;E and HR also sign above ₦15m.
                         <div style="margin-top:8px;"><b>Vendor sanctions screening record</b> (PDF or image, required above ₦1,000,000; Procurement Policy 5.3)${cn.sanctionsScreeningUrl ? ` · on file: <a href="${escHtml(cn.sanctionsScreeningUrl)}" target="_blank" rel="noopener">${escHtml(cn.sanctionsScreeningName || 'screening record')}</a> (choose a file to replace it)` : ''}
@@ -6379,7 +6475,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     <form class="form-grid" id="poCreationForm" onsubmit="app.submitPOCreation(event, '${refNumber}')">
                         <div class="form-group full-width">
                             <label>PO Notes</label>
-                            <textarea id="procNotes" rows="3" placeholder="Additional information — delivery terms, payment terms, etc."></textarea>
+                            <textarea id="procNotes" rows="3" placeholder="Additional information — delivery terms, payment terms, etc.">${isEdit || back ? escHtml(cn.procurementNotes || '') : ''}</textarea>
                         </div>
                         <div class="form-group full-width">
                             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
@@ -6387,16 +6483,17 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                                 <button type="button" onclick="app._addVendorBlock()" style="padding:8px 16px;background:#ECFDF5;border:1px dashed #6EE7B7;border-radius:6px;color:#047857;font-size:13px;font-weight:600;cursor:pointer;">+ Add Another Vendor</button>
                             </div>
                             <p style="color:var(--text-muted);font-size:13px;margin-bottom:16px;">For activities needing multiple vendors, add each separately — a PO will be generated for each</p>
-                            <div id="vendorBlocksContainer">
+                            ${this._vendorDatalist()}<div id="vendorBlocksContainer">
                                 <div id="vendorBlock_1" style="background:#F0FDF4;border:1px solid #A7F3D0;border-radius:10px;padding:16px;margin-bottom:12px;">
-                                    <div style="margin-bottom:10px;"><strong style="color:#047857;font-size:13px;">Vendor 1${pf ? ' — selected by quotation analysis ★' : ''}</strong></div>
+                                    <div style="margin-bottom:10px;"><strong style="color:#047857;font-size:13px;">Vendor 1${pf && pf.deliverDays != null && !isEdit && !back ? ' — chosen in the quotation analysis' : ''}</strong></div>
                                     <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-                                        <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Name <span style="color:var(--danger)">*</span></label><input type="text" id="vName_1" value="${pf ? (pf.name||'').replace(/"/g,'&quot;') : ''}" placeholder="Vendor or company name" style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;"></div>
+                                        <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Name <span style="color:var(--danger)">*</span></label><input type="text" id="vName_1" list="vendorNames" autocomplete="off" onchange="app._poVendorPicked(1)" value="${pf ? (pf.name||'').replace(/"/g,'&quot;') : ''}" placeholder="Vendor or company name" style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;"></div>
                                         <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Phone <span style="color:var(--danger)">*</span></label><input type="text" id="vPhone_1" value="${pf ? (pf.phone||'').replace(/"/g,'&quot;') : ''}" placeholder="e.g. 08012345678" style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;"></div>
-                                        <div style="grid-column:1/-1"><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Goods / Services to be Supplied <span style="color:var(--danger)">*</span></label><textarea id="vItems_1" rows="3" placeholder="One item per line — e.g.&#10;20 plastic chairs&#10;4 tables&#10;1 projector" style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;resize:vertical;">${pf ? (pf.items||'') : ''}</textarea> style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;"></div>
-                                        <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Reference / Quote No. <span style="font-size:11px;font-weight:400;color:#6B7280;">(optional)</span></label><input type="text" id="vInvoice_1" placeholder="Vendor quote reference" style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;"></div>
+                                        <div style="grid-column:1/-1"><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Goods / Services to be Supplied <span style="color:var(--danger)">*</span></label><textarea id="vItems_1" rows="3" placeholder="One item per line — e.g.&#10;20 plastic chairs&#10;4 tables&#10;1 projector" style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;resize:vertical;">${pf ? escHtml(pf.items||'') : ''}</textarea></div>
+                                        <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Reference / Quote No. <span style="font-size:11px;font-weight:400;color:#6B7280;">(optional)</span></label><input type="text" id="vInvoice_1" value="${pf ? escHtml(pf.invoiceNo || '') : ''}" placeholder="Vendor quote reference" style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;"></div>
                                         <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Unit Price (₦) <span style="color:var(--danger)">*</span></label><input type="number" id="vAmount_1" min="0" step="0.01" value="${pf ? Number(pf.amount||0) : ''}" placeholder="0" style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;" oninput="app._recalcVendorTotal()"></div>
                                         <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Quantity Ordered <span style="color:var(--danger)">*</span></label><input type="number" id="vQty_1" min="1" step="1" value="${pf ? (pf.qty||1) : 1}" placeholder="e.g. 10" style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;" oninput="app._recalcVendorTotal()"></div>
+                                        <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Delivery time agreed (days after the PO) <span style="color:var(--danger)">*</span></label><input type="number" id="vDays_1" min="0" step="1" value="${pf && pf.deliverDays != null ? Number(pf.deliverDays) : ''}" placeholder="0 = same day" style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;"></div>
                                         <div style="grid-column:1/-1"><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Address / Contact Details</label><textarea id="vAddress_1" rows="2" placeholder="Optional" style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;resize:vertical;min-height:60px;">${pf ? (pf.address||'') : ''}</textarea></div>
                                     </div>
                                 </div>
@@ -6405,13 +6502,13 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                         </div>
 
                         <div class="btn-group full-width">
-                            <button type="submit" class="btn btn-primary" id="poCreationSubmitBtn">${isEdit ? 'Save Changes to PO →' : 'Generate &amp; Share PO(s) →'}</button>
+                            <button type="submit" class="btn btn-primary" id="poCreationSubmitBtn">${back ? 'Send again →' : isEdit ? 'Save Changes to PO →' : 'Generate &amp; Share PO(s) →'}</button>
                             <button type="button" class="btn btn-secondary" onclick="app.goBack('approvals')">Cancel</button>
                         </div>
                     </form>`;
 
                 // Rebuild any additional vendor blocks when editing a multi-vendor PO
-                if (isEdit && existingVendors.length > 1) {
+                if (existingVendors.length > 1) {
                     for (let i = 1; i < existingVendors.length; i++) {
                         this._addVendorBlock();
                         const id = app._vendorCount;
@@ -6419,10 +6516,14 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                         const set = (pre, val) => { const el = document.getElementById(pre + '_' + id); if (el) el.value = val ?? ''; };
                         set('vName', v.name); set('vPhone', v.phone); set('vItems', v.items);
                         set('vInvoice', v.invoiceNo); set('vAmount', v.amount); set('vQty', v.qty || 1);
-                        set('vAddress', v.address);
+                        set('vAddress', v.address); set('vDays', v.deliverDays);
+                        const nm = document.getElementById('vName_' + id); if (nm) nm.dataset.key = this._vendorKey(v.name);
                     }
-                    this._recalcVendorTotal();
                 }
+                // Kept with each line: bank details, online payment and receipts are not on this form
+                app._poCarry = existingVendors.length ? existingVendors : (pf ? [pf] : []);
+                this._recalcVendorTotal();
+                if (back) this._poVersionsInto(refNumber, 'poVersions');
             },
 
             async submitPOCreation(event, refNumber) {
@@ -6433,7 +6534,11 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 const submitBtn = document.getElementById('poCreationSubmitBtn');
                 const notes = document.getElementById('procNotes').value;
 
-                const vendors = this._collectVendors();
+                const vendors = this._collectVendors().map(v => {
+                    // details saved earlier for the same vendor and item (bank account, online payment) stay with the line
+                    const w = (app._poCarry || []).find(x => this._vendorKey(x.name) === this._vendorKey(v.name) && String(x.items || '').trim() === v.items);
+                    return w ? Object.assign({}, w, v, { acctName: v.acctName || w.acctName || '', acctNo: v.acctNo || w.acctNo || '', bank: v.bank || w.bank || '' }) : v;
+                });
                 if (vendors.length === 0) { alert('Please add at least one vendor.'); return; }
                 const missingFields = vendors.some(v => !v.name || !v.items);
                 if (missingFields) { alert('Each vendor must have a Name and Goods/Services to be Supplied.'); return; }
@@ -6441,6 +6546,14 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 if (missingPhone) { alert('Each vendor must have a phone number.'); return; }
                 const missingPrice = vendors.some(v => !v.amount || v.amount <= 0);
                 if (missingPrice) { alert('Each vendor must have a unit price greater than zero.'); return; }
+                const noDays = vendors.find(v => v.deliverDays == null || !(v.deliverDays >= 0));
+                if (noDays) { alert(`Enter the delivery time agreed with ${noDays.name}, in days after the PO (0 if the same day). It is used to check whether they delivered on time.`); return; }
+                {
+                    const qa = this._qaSaved(cn), names = (qa && qa.awardedVendors) || [];
+                    if (qa && names.length && !vendors.some(v => names.some(n => this._vendorKey(n) === this._vendorKey(v.name)))) {
+                        alert(`The quotation analysis chose ${names.join(', ')}, but that vendor is not on this PO.\n\nOpen the quotations, choose the right vendor there, then come back. Nothing you entered in the quotations is lost.`); return;
+                    }
+                }
 
                 const total = vendors.reduce((s,v) => s + (v.amount * v.qty), 0);
 
@@ -6586,7 +6699,10 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 // Approval before the PO: above ₦1m (all POs on the note) the ED, above ₦5m the committee, above ₦15m with M&E and HR
                 {
                     const earlier = await this._poRoundsTotal(refNumber);
-                    const cleared = cn.poCommitteeStatus === 'approved' && total <= Number(cn.poCommitteeTotal || 0) + 0.01;
+                    const signedFor = this._poSentVendors({ vendorsJson: cn.poCommitteeVendorsJson });
+                    // What was signed is what stands: another vendor or a higher price needs signatures again
+                    const cleared = cn.poCommitteeStatus === 'approved' && total <= Number(cn.poCommitteeTotal || 0) + 0.01
+                        && vendors.every(v => signedFor.some(a => this._vendorKey(a.name) === this._vendorKey(v.name) && Number(v.amount) <= Number(a.amount || 0) + 0.01));
                     if (earlier + total > this._COMMITTEE_LIMIT && !cleared) {
                         const tierLabel = this._poTierLabel(this._poTier(earlier + total));
                         if (!(await uiConfirm(`This PO (₦${total.toLocaleString()}${earlier ? ', with earlier POs on this note ₦' + (earlier + total).toLocaleString() : ''}) takes the concept note above ₦1,000,000.\n\n` +
@@ -6596,6 +6712,8 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                             if (!(await this._saveScreening(cn, true))) return;
                             if (app._multiServiceReason) await supabaseClient.from('concept_notes').update({ multiServiceJustification: app._multiServiceReason }).eq('refNumber', refNumber);
                             app._multiServiceReason = null;
+                            // refused at cost review earlier: it is back with Procurement as an ordinary note
+                            if (cn.status === 'variance_rejected') { const { error: stErr } = await supabaseClient.from('concept_notes').update({ status: 'pending', rejectionReason: null }).eq('refNumber', refNumber); if (stErr) throw stErr; cn.status = 'pending'; }
                             await this._sendToCommittee(cn, JSON.stringify(vendors), notes);
                             alert(`Sent for approval (${tierLabel}). The PO is created once all the signers have signed.`);
                             this.showView('approvals');
@@ -6618,6 +6736,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
 
                     const { error: cnError } = await supabaseClient.from('concept_notes').update({
                         poNumber,
+                        ...(cn.status === 'variance_rejected' ? { status: 'pending' } : {}),
                         poGeneratedAt: now,
                         procurementNotes: notes,
                         vendorsJson: JSON.stringify(vendors),
@@ -6631,7 +6750,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
 
                     const cnIdx = this.data.conceptNotes.findIndex(c => c.refNumber === refNumber);
                     if (cnIdx !== -1) Object.assign(this.data.conceptNotes[cnIdx], {
-                        poNumber, poGeneratedAt: now, vendorsJson: JSON.stringify(vendors)
+                        poNumber, poGeneratedAt: now, vendorsJson: JSON.stringify(vendors), ...(cn.status === 'variance_rejected' ? { status: 'pending' } : {})
                     });
                     this.clearCache();
 
@@ -6716,6 +6835,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     s + (r.lines||[]).reduce((ss,l) => ss + (Number(l.amount)||0), 0), 0);
                 const poBalance = poTotal - cumulativeReceivedValue;
 
+                const openIdx = vendors.map((v, i) => i).filter(i => (vendors[i].qty || 1) - _getReceivedQty(i) > 0);
                 const vendorBlocksHtml = vendors.map((v, i) => {
                     const id = i + 1;
                     const orderedQty    = v.qty || 1;
@@ -6740,7 +6860,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                             <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Received So Far</label><input type="number" value="${receivedSoFar}" readonly style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;background:#F3F4F6;"></div>
                             <div>${isComplete
                                 ? `<label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Status</label><div style="padding:10px 12px;background:#ECFDF5;border:1px solid #A7F3D0;border-radius:8px;color:#047857;font-weight:700;font-size:13px;">✅ Complete — nothing more to receive</div>`
-                                : `<label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Receiving Now <span style="color:var(--danger)">*</span> <span style="font-weight:400;color:#6B7280;">(max ${remaining})</span></label><input type="number" id="vReceiving_${id}" min="0" max="${remaining}" step="1" value="${receivingDefault}" style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;" oninput="app._clampReceivingInput(this, ${remaining})">`}
+                                : `<label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Receiving Now <span style="color:var(--danger)">*</span> <span style="font-weight:400;color:#6B7280;">(max ${remaining})</span></label><input type="number" id="vReceiving_${id}" min="0" max="${remaining}" step="1" value="${receivingDefault}" style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;" oninput="app._clampReceivingInput(this, ${remaining});app._dcShow()">`}
                             </div>
                             ${isComplete ? '' : `<div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Quality / Condition of This Delivery <span style="color:var(--danger)">*</span></label><select id="vQuality_${id}" style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;background:white;"><option value="Good"${v.quality==='Good'?' selected':''}>✅ Good</option><option value="Partial"${v.quality==='Partial'?' selected':''}>⚠️ Partial / Minor Issues</option><option value="Poor"${v.quality==='Poor'?' selected':''}>❌ Poor / Rejected</option></select></div>`}
                             <div style="grid-column:1/-1"><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Address / Contact Details</label><textarea id="vAddress_${id}" rows="2" readonly style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;resize:vertical;min-height:60px;background:#F3F4F6;">${escHtml((v.address||''))}</textarea></div>
@@ -6849,6 +6969,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
     </div>
     <div id="vendorTotalDisplay" style="display:none;background:#ECFDF5;border:1px solid #A7F3D0;border-radius:8px;padding:12px 16px;font-size:13px;font-weight:700;color:#047857;margin-top:4px;"></div>
 </div>
+                        ${this._dcHtml(cn, vendors, openIdx, lastRound)}
                         <div class="form-group full-width">
                             <h3 style="margin:24px 0 16px;font-family:'Plus Jakarta Sans', sans-serif;">📎 Supporting Documents <span style="font-size:13px;font-weight:400;color:var(--text-muted);">(Finance will download these)</span></h3>
                             <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;">
@@ -6878,6 +6999,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                             <button type="button" class="btn btn-secondary" onclick="app.goBack('approvals')">Cancel</button>
                         </div>
                     </form>`;
+                this._dcShow();
             },
 
             _handleProcFile(input, areaId, label) {
@@ -7031,6 +7153,9 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     return;
                 }
 
+                const vendorChecks = this._dcCollect(activeLines);
+                if (!vendorChecks) return;
+
                 // Value of THIS delivery only — not the whole PO.
                 const roundCost = activeLines.reduce((s,v) => s + (Number(v.amount||0) * v.receivingNow), 0);
                 if (roundCost <= 0) { alert('Total received value for this delivery must be greater than zero.'); return; }
@@ -7099,7 +7224,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     }
 
                     const newRound = {
-                        round: roundNumber, date: now, receivedBy: this.currentUser, grrNumber,
+                        round: roundNumber, date: now, receivedBy: this.currentUser, grrNumber, vendorChecks,
                         lines: activeLines.map(v => ({
                             vendorIndex: v.vendorIndex, vendorName: v.name,
                             qtyReceived: v.receivingNow, unitPrice: Number(v.amount||0),
@@ -7182,6 +7307,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     if (cnIdx !== -1) Object.assign(this.data.conceptNotes[cnIdx], cnUpdates);
                     this.clearCache();
 
+                    this._vendorDir = null;
                     await this._logAudit('concept_notes', refNumber, isFullyReceived ? 'procurement_complete' : 'procurement_partial_receipt',
                         `Tranche ${roundNumber} received by ${this.currentUser}. PO: ${cn.poNumber} | GRR: ${grrNumber} | This delivery: ₦${roundCost.toLocaleString()} | Cumulative: ₦${cumulativeActualCost.toLocaleString()} of ₦${approvedBaseline.toLocaleString()}${isFullyReceived ? ' — PO fully received.' : ' — balance remains open, CN returned to Procurement queue.'}`);
 
@@ -8767,7 +8893,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     <div><div class="lbl">Winning Score</div><div class="val">${qa.selectedScore != null ? qa.selectedScore + ' / 100' : '—'}</div></div>
                     <div><div class="lbl">Analysed By</div><div class="val">${qa.analysedBy||'—'}${qa.analysedAt ? ' — ' + fmtD(qa.analysedAt) : ''}</div></div>
                 </div>
-                <table><thead><tr><th>Vendor</th><th>Phone</th><th>Unit Price</th><th>Total Quoted</th><th>Quality /10</th><th>Delivery</th><th>Warranty</th><th>Score /100</th><th>Outcome</th></tr></thead><tbody>
+                ${qa.v === 2 ? this._qaV2Table(qa, money) : `                <table><thead><tr><th>Vendor</th><th>Phone</th><th>Unit Price</th><th>Total Quoted</th><th>Quality /10</th><th>Delivery</th><th>Warranty</th><th>Score /100</th><th>Outcome</th></tr></thead><tbody>
                 ${qa.vendors.map(v => `<tr${v.selected?' style="background:#ECFDF5;"':''}>
                     <td style="font-weight:${v.selected?'700':'400'};">${escHtml(v.name||'—')}</td>
                     <td>${escHtml(v.phone||'—')}</td>
@@ -8780,7 +8906,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     <td>${v.selected ? '<span style="background:#E8F5E9;color:#1B5E20;padding:2px 8px;border-radius:8px;font-size:11px;font-weight:700;">SELECTED</span>' : '<span style="color:#999;font-size:11px;">Not selected</span>'}</td>
                 </tr>`).join('')}
                 </tbody></table>
-                <p style="font-size:11px;color:#777;margin-top:8px;font-style:italic;">Vendor selected automatically by highest weighted composite score (Price ${qa.weights?.price??40}% · Quality ${qa.weights?.quality??30}% · Delivery ${qa.weights?.delivery??15}% · Warranty ${qa.weights?.warranty??10}% · Financial ${qa.weights?.financial??5}%). Not manually overridden.</p>`;
+                <p style="font-size:11px;color:#777;margin-top:8px;font-style:italic;">Vendor selected automatically by highest weighted composite score (Price ${qa.weights?.price??40}% · Quality ${qa.weights?.quality??30}% · Delivery ${qa.weights?.delivery??15}% · Warranty ${qa.weights?.warranty??10}% · Financial ${qa.weights?.financial??5}%). Not manually overridden.</p>`}`;
                 };
                 const qaSection = qaFor(cn);
 
@@ -8837,6 +8963,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     <div><div class="lbl">Items Supplied</div><div class="val">${escHtml(cn.vendorItemsSupplied||'—')}</div></div>
                     <div><div class="lbl">Vendor Address</div><div class="val">${escHtml(cn.vendorAddress||'—')}</div></div>
                 </div>
+                ${this._dcPrint(cn)}
                 <div style="break-after:avoid;page-break-after:avoid;margin-bottom:6px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#555;">GRR Signing Chain</div>
                 <div style="display:flex;gap:10px;flex-wrap:wrap;">
                     ${sigBlock('1. Procurement (Received)', grrProcSig, cn.approvedBy && cn.requiresProcurement === 'yes' ? cn.approvedBy : null, cn.procurementComplete||null)}
@@ -13108,6 +13235,7 @@ ${vendors.length > 1 ? `
   <div style="margin-top:6px;display:grid;grid-template-columns:1fr 1fr;gap:8px;">
     <div><div class="label">Name</div><div class="value">${escHtml(v.name)}</div></div>
     <div><div class="label">Phone</div><div class="value">${escHtml(v.phone||'—')}</div></div>
+    ${v.deliverDays != null ? `<div><div class="label">Delivery agreed</div><div class="value">${Number(v.deliverDays) === 0 ? 'Same day as this PO' : 'Within ' + Number(v.deliverDays) + ' day' + (Number(v.deliverDays) === 1 ? '' : 's') + ' of this PO'}</div></div>` : ''}
     ${v.address ? `<div style="grid-column:1/-1"><div class="label">Address / Contact</div><div class="value" style="font-weight:400;">${escHtml(v.address)}</div></div>` : ''}
   </div>
 </div>
@@ -13336,6 +13464,7 @@ ${vendors.length > 1 ? `
   <tfoot><tr><td colspan="5" style="text-align:right;">${_gv2?'Received from this Vendor':'Total Received'}</td><td style="text-align:right;">₦${vTotal.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}</td><td></td></tr>
   ${_gv2?`<tr><td colspan="5" style="text-align:right;color:#285B3C;">Grand Total (All Vendors — CN ${refNumber})</td><td style="text-align:right;color:#285B3C;">₦${totalAmt.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}</td><td></td></tr>`:''}</tfoot>
 </table>
+${this._dcPrint(cn, _gv2 && _gv2.name)}
 <div class="sig-grid">
   ${_sigBox('1. Received By (Procurement)', procSig)}
   ${_sigBox('2. Verified By (Programme Staff)', staffSig)}
@@ -13975,7 +14104,7 @@ ${vendors.length > 1 ? `
                             <td>₦${Number(c.varianceApprovedAt ? c.actualProcurementCost : c.estimatedCost || 0).toLocaleString()}${c.varianceApprovedAt ? '<div style="font-size:11px;color:#B45309;">cost increase approved by ' + escHtml(c.varianceApprovedBy || '') + '</div>' : ''}</td>
                             ${c.poCommitteeStatus === 'rejected'
                                 ? `<td style="color:#B91C1C;font-size:12px;">Sent back by ${escHtml(c.poCommitteeRejectedBy || '')}: ${escHtml(c.poCommitteeRejectReason || '')}</td>
-                                   <td><button class="action-btn approve" onclick="app.showPOCreationForm('${c.refNumber}')">✏️ Revise PO</button></td>`
+                                   <td><button class="action-btn approve" onclick="app.showPOCreationForm('${c.refNumber}')">✏️ Edit and resend</button></td>`
                                 : `<td style="font-size:12px;">${sigs(c)}</td>
                                    <td>${this._committeeMine(c) ? `<button class="action-btn approve" onclick="app.committeeSign('${c.refNumber}')">✍️ Sign</button><button class="action-btn reject" onclick="app.committeeReject('${c.refNumber}')">↩ Send back</button>` : '<span style="font-size:12px;color:#6B7280;">' + (role === 'procurement' ? 'Waiting for signatures' : Object.keys(c).some(k => /^poCommittee.+By$/.test(k) && c[k] === this.currentUser) ? 'You have signed' : 'Not for you to sign') + '</span>'}</td>`}
                         </tr>`).join('')}</tbody></table></div></div>`;
@@ -14919,12 +15048,13 @@ ${vendors.length > 1 ? `
                         <button type="button" onclick="app._removeVendorBlock(${id})" style="background:none;border:none;color:#EF4444;cursor:pointer;font-size:13px;font-weight:600;">✕ Remove</button>
                     </div>
                     <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
-                        <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Name *</label><input type="text" id="vName_${id}" placeholder="Vendor/company name" style="${s}"></div>
+                        <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Name *</label><input type="text" id="vName_${id}" list="vendorNames" autocomplete="off" onchange="app._poVendorPicked(${id})" placeholder="Vendor/company name" style="${s}"></div>
                         <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Phone *</label><input type="text" id="vPhone_${id}" placeholder="e.g. 08012345678" style="${s}"></div>
-                        <div style="grid-column:1/-1"><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Goods/Services Supplied *</label><input type="text" id="vItems_${id}" placeholder="What was purchased" style="${s}"></div>
+                        <div style="grid-column:1/-1"><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Goods/Services Supplied *</label><textarea id="vItems_${id}" rows="2" placeholder="One item per line" style="${s}resize:vertical;"></textarea></div>
                         <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Invoice No.</label><input type="text" id="vInvoice_${id}" placeholder="Invoice number" style="${s}"></div>
                         <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Amount (₦)</label><input type="number" id="vAmount_${id}" min="0" step="0.01" placeholder="0" style="${s}" oninput="app._recalcVendorTotal()"></div>
                         <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Quantity Received *</label><input type="number" id="vQty_${id}" min="1" step="1" value="1" placeholder="e.g. 10" style="${s}"></div>
+                        <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Delivery time agreed (days after the PO) *</label><input type="number" id="vDays_${id}" min="0" step="1" placeholder="0 = same day" style="${s}"></div>
                         <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Quality / Condition *</label><select id="vQuality_${id}" style="${s}background:white;"><option value="Good">✅ Good</option><option value="Partial">⚠️ Partial / Minor Issues</option><option value="Poor">❌ Poor / Rejected</option></select></div>
                         <div style="grid-column:1/-1"><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Address/Contact</label><textarea id="vAddress_${id}" rows="2" placeholder="Optional" style="${s}resize:vertical;min-height:60px;"></textarea></div>
                     </div>`;
@@ -14977,6 +15107,7 @@ _recalcVendorTotal() {
                         qty:       parseInt(document.getElementById('vQty_'     + id)?.value)   || 1,
                         quality:   (document.getElementById('vQuality_' + id)?.value || 'Good'),
                         address:   (document.getElementById('vAddress_' + id)?.value || '').trim(),
+                        ...(document.getElementById('vDays_' + id) ? { deliverDays: document.getElementById('vDays_' + id).value === '' ? null : Number(document.getElementById('vDays_' + id).value) } : {}),
                     });
                 });
                 return vendors;
