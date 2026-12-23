@@ -1933,7 +1933,7 @@
             // Back (button on the page, or the phone's own back) puts it back as it was. If something
             // was saved in between, the page is loaded again so it is never out of date.
             _NAV_DETAIL: ['viewConceptNoteDetails', 'viewProcPlan', 'viewFleetRequest', 'openStaffExit', 'openAddStaff', 'openSalaryAdvanceForm', 'viewSalaryAdvance', 'renderSalaryNetPay',
-                'openPayrollForm', 'viewPayroll', 'showConceptNoteTracking', 'showSecurityReview', 'showQuotationAnalysis', 'showPOCreationForm', 'showProcurementUpload'],
+                'openPayrollForm', 'viewPayroll', 'showConceptNoteTracking', 'showSecurityReview', 'showQuotationAnalysis', 'viewQuotationAnalysis', 'showPOCreationForm', 'showProcurementUpload'],
             _NAV_STATE: ['_ppCurrent', '_ppViewing', '_ppCnOpen', '_curView', '_gr', '_grFiles', '_grInv', '_prForm'],
             _navInit() {
                 if (this._navOn) return; this._navOn = true;
@@ -5736,9 +5736,47 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 { key: 'technical',       label: 'Technical Capacity & After-Sales', weight: 15 }
             ],
 
+            // Read-only: the saved comparison, for the people who approve or check it
+            async viewQuotationAnalysis(refNumber) {
+                const box = document.getElementById('mainContent');
+                let cn = this.data.conceptNotes.find(c => c.refNumber === refNumber), qa = null;
+                if (!cn || !cn.quotationAnalysisJson) { const { data } = await supabaseClient.from('concept_notes').select('*').eq('refNumber', refNumber).single(); cn = data || cn; }
+                try { qa = JSON.parse(cn.quotationAnalysisJson); } catch (e) {}
+                if (!qa || !Array.isArray(qa.vendors) || !qa.vendors.length) { await uiSay('No saved quotation analysis was found for this concept note.'); return; }
+                const m = n => '₦' + Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 });
+                const day = d => d ? new Date(d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+                const w = qa.weights || this._qaWeights, vs = qa.vendors.slice().sort((x, y) => (y.selected ? 1 : 0) - (x.selected ? 1 : 0) || Number(y.compositeScore || 0) - Number(x.compositeScore || 0));
+                const low = Math.min(...vs.map(v => Number(v.totalQuoted || 0)));
+                const waiting = cn.currentApprover === 'committee' && cn.poCommitteeStatus === 'pending';
+                const fact = (l, v) => `<div style="min-width:0;"><div style="font-size:12px;color:#5B6B62;">${l}</div><div style="font-size:14px;font-weight:600;overflow-wrap:anywhere;">${v}</div></div>`;
+                const grid = 'display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;';
+                const vendor = v => `<div style="background:#fff;border:${v.selected ? '2px solid #1F6F4A' : '1px solid var(--border)'};border-radius:12px;padding:16px;margin-bottom:12px;">
+                        <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;margin-bottom:12px;"><div style="font-size:16px;font-weight:700;overflow-wrap:anywhere;">${escHtml(v.name || '—')}</div>
+                            ${v.selected ? '<span style="background:#E6F1EA;color:#14532D;font-size:12px;font-weight:700;padding:3px 10px;border-radius:12px;white-space:nowrap;">Selected</span>' : ''}</div>
+                        <div style="${grid}">${fact('Total quoted', m(v.totalQuoted) + (Number(v.totalQuoted || 0) === low && vs.length > 1 ? '<div style="font-size:12px;color:#1F6F4A;">Lowest price</div>' : ''))}${fact('Unit price', m(v.price))}
+                            ${fact('Score', v.compositeScore != null ? Number(v.compositeScore).toFixed(1) + ' / 100' : '—')}${fact('Quality', v.qualityScore10 != null ? Number(v.qualityScore10).toFixed(1) + ' / 10' : '—')}
+                            ${fact('Delivery', v.delivery != null ? escHtml(String(v.delivery)) + ' days' : '—')}${fact('Warranty', v.warranty != null ? escHtml(String(v.warranty)) + ' months' : '—')}
+                            ${fact('Financial standing', v.financial != null ? escHtml(String(v.financial)) + ' / 10' : '—')}${fact('Phone', escHtml(v.phone || '—'))}</div>
+                        ${v.address ? `<div style="font-size:13px;color:#5B6B62;margin-top:10px;overflow-wrap:anywhere;">${escHtml(v.address)}</div>` : ''}</div>`;
+                box.innerHTML = `<div class="header"><h2>Quotation Analysis</h2><p>${escHtml(refNumber)} · ${escHtml(cn.activityTitle || '')}</p></div>
+                    <div style="background:#fff;border:1px solid var(--border);border-radius:12px;padding:16px;margin-bottom:20px;"><div style="${grid}">
+                        ${fact('Item', escHtml(qa.itemDesc || '—'))}${fact('Quantity', escHtml(String(qa.itemQty || 1) + (qa.itemUnit ? ' ' + qa.itemUnit : '')))}${fact('Approved amount', m(cn.estimatedCost))}
+                        ${waiting ? fact('This PO', m(cn.poCommitteeTotal)) : ''}${fact('Quotes compared', vs.length)}${fact('Analysed by', escHtml(qa.analysedBy || '—') + (qa.analysedAt ? ' · ' + day(qa.analysedAt) : ''))}</div></div>
+                    ${vs.length < 3 ? `<div style="background:#FFF8E1;border:1px solid #FFD54F;border-radius:12px;padding:14px 16px;margin-bottom:20px;font-size:14px;"><b>Fewer than 3 quotes.</b> ${cn.quoteExceptionStatus === 'approved' ? 'Exception approved by ' + escHtml(cn.quoteExceptionApprovedBy || 'the ED') + '. ' + escHtml(cn.quoteExceptionReason || '') : 'No approved exception is on record.'}</div>` : ''}
+                    ${qa.awardType === 'split' ? `<div style="background:#EEF2FF;border:1px solid #C7D2FE;border-radius:12px;padding:14px 16px;margin-bottom:20px;font-size:14px;"><b>Shared between vendors.</b> ${escHtml(qa.splitJustification || '')}</div>` : ''}
+                    ${vs.map(vendor).join('')}
+                    <p style="font-size:13px;color:#5B6B62;">Score: price ${w.price}%, quality ${w.quality}%, delivery ${w.delivery}%, warranty ${w.warranty}%, financial standing ${w.financial}%.</p>
+                    <div class="btn-group" style="margin-top:16px;">${waiting && this._committeeMine(cn) ? `<button class="btn btn-primary" onclick="app.committeeSign('${refNumber}')">Sign to approve this PO</button>` : ''}
+                        ${cn.sanctionsScreeningUrl ? `<a class="btn btn-secondary" style="text-decoration:none;" href="${escHtml(cn.sanctionsScreeningUrl)}" target="_blank" rel="noopener">Sanctions screening</a>` : ''}
+                        <button class="btn btn-secondary" onclick="app._downloadQuotationAnalysis('${refNumber}')">Download</button></div>`;
+                window.scrollTo(0, 0);
+            },
+
             showQuotationAnalysis(refNumber) {
                 const cn = this.data.conceptNotes.find(c => c.refNumber === refNumber);
                 if (!cn) return;
+                // Only Procurement enters quotes. Everyone else, and a PO already waiting for signatures, gets the read-only view.
+                if (this.getUserRole() !== 'procurement' || cn.currentApprover === 'committee') return this.viewQuotationAnalysis(refNumber);
                 app._qaVendorCount = 3;
                 const content = document.getElementById('mainContent');
                 const qc = this._qaQualityCriteria;
@@ -7210,7 +7248,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                                 ${cn.poFileName ? `<button type="button" class="btn btn-secondary" onclick="app.downloadFile('${cn.poFileUrl}', '${cn.poFileName}')">📎 Download Uploaded PO</button>` : ''}
                                 ${cn.grrFileName ? `<button type="button" class="btn btn-secondary" onclick="app.downloadFile('${cn.grrFileUrl}', '${cn.grrFileName}')">📦 Download GRR</button>` : ''}
                                 ${cn.grrNumber && !cn.grrFileName ? `<button type="button" class="btn btn-secondary" onclick="app._previewGRRDraft('${cn.refNumber}')">📦 View GRR Draft</button>` : ''}
-                                ${cn.quotationAnalysisJson ? `<button type="button" class="btn btn-secondary" onclick="app._downloadQuotationAnalysis('${cn.refNumber}')" style="border-color:#1B4D8E;color:#1B4D8E;">📊 Download Quotation Analysis</button>` : ''}
+                                ${cn.quotationAnalysisJson ? `<button type="button" class="btn btn-secondary" onclick="app.viewQuotationAnalysis('${cn.refNumber}')" style="border-color:#1B4D8E;color:#1B4D8E;">📊 View Quotation Analysis</button><button type="button" class="btn btn-secondary" onclick="app._downloadQuotationAnalysis('${cn.refNumber}')" style="border-color:#1B4D8E;color:#1B4D8E;">⬇ Download Quotation Analysis</button>` : ''}
                             </div>
                         </div>` : ''}
                         ${this._poRoundsHtml(cn.refNumber)}
@@ -8753,7 +8791,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     const seats = cn.poCommitteeStatus ? this._committeeSeats(cn) : [];
                     const boxes = seats.map(x => {
                         const by = cn['poCommittee' + x + 'By'], g = by ? reg.filter(y => y.signerName === by && y.pageContext === 'po_committee_' + x.toLowerCase()).pop() : null;
-                        if (g) used.add(g.id); return sigBlock(this._committeeSeatName(x), g, by, cn['poCommittee' + x + 'At']);
+                        if (g) used.add(g.id); return sigBlock(this._committeeSeatName(x) + this._committeeRaised(cn, by), g, by, cn['poCommittee' + x + 'At']);
                     }).join('');
                     const old = reg.filter(y => !used.has(y.id)), st = { pending: 'waiting for signatures', approved: 'approved', rejected: 'sent back to Procurement' }[cn.poCommitteeStatus] || '';
                     return H('APPROVAL BEFORE THE PURCHASE ORDER') + (cn.poCommitteeStatus ? `<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:12px;">
@@ -13762,7 +13800,26 @@ ${vendors.length > 1 ? `
             _committeeSeats(c) {
                 const t = Number(c.poCommitteeTier || 0), roles = this.data.roles || {};
                 if (t === 1) return roles[c.staffName] === 'ed' || roles[c.poCommitteeRequestedBy] === 'ed' ? ['Bo'] : ['Ed'];
-                return t >= 2 ? ['Finance', 'Bo', 'Ed'].concat(t === 3 ? ['Mne', 'Hr'] : []) : [];
+                // a seat drops out when the only person who could fill it sent the PO
+                return t >= 2 ? ['Finance', 'Bo', 'Ed'].filter(x => c['poCommittee' + x + 'By'] || !this._committeeSeatOut(c, x)).concat(t === 3 ? ['Mne', 'Hr'] : []) : [];
+            },
+            _committeeHolders(x) {
+                const roles = this.data.roles || {}, want = { Finance: ['finance', 'finance_manager'], Bo: ['budgetOwner'], Ed: ['ed'] }[x] || [];
+                return Object.keys(roles).filter(n => want.includes(roles[n]));
+            },
+            _committeeSeatOut(c, x) { const who = this._committeeHolders(x); return who.length > 0 && who.every(n => n === c.poCommitteeRequestedBy); },
+            // A committee member who raised the note signs too (above ₦5m), unless a colleague can fill the same seat
+            _committeeRaiserMay(c) {
+                if (Number(c.poCommitteeTier || 0) < 2) return false;
+                const me = this.currentUser, seat = this._committeeSeat(c);
+                return !!seat && !['Finance', 'Bo', 'Ed', 'Mne', 'Hr'].some(x => c['poCommittee' + x + 'By'] === me)
+                    && !this._committeeHolders(seat).some(n => n !== me && n !== c.poCommitteeRequestedBy);
+            },
+            _committeeRaised(c, by) { return by && by === c.staffName ? ' (also raised this note)' : ''; },
+            _committeeOutNote(c) {
+                if (Number(c.poCommitteeTier || 0) < 2) return '';
+                const seats = this._committeeSeats(c);
+                return ['Finance', 'Bo', 'Ed'].filter(x => !seats.includes(x)).map(x => `<div style="font-size:11px;color:#6B7280;">${this._committeeSeatName(x)}: not needed (sent the PO)</div>`).join('');
             },
             _committeeSeat(c) {
                 const r = this.getUserRole(), extra = this._mySeatExtra ? this._mySeatExtra.charAt(0).toUpperCase() + this._mySeatExtra.slice(1) : null;
@@ -13778,7 +13835,7 @@ ${vendors.length > 1 ? `
             },
             _committeeMine(c) {
                 const me = this.currentUser;
-                return c.currentApprover === 'committee' && c.poCommitteeStatus === 'pending' && c.staffName !== me && c.poCommitteeRequestedBy !== me
+                return c.currentApprover === 'committee' && c.poCommitteeStatus === 'pending' && c.poCommitteeRequestedBy !== me && (c.staffName !== me || this._committeeRaiserMay(c))
                     && !!this._committeeSeat(c);
             },
             async _poRoundsTotal(ref) {
@@ -13821,12 +13878,12 @@ ${vendors.length > 1 ? `
             },
             _committeeSummaryHtml(cn) {
                 if (!cn || !cn.poCommitteeStatus) return '';
-                const row = (seat, by, at) => `<div style="padding:4px 0;">${by ? '✅' : '◯'} ${this._committeeSeatName(seat)}${by ? ': <b>' + escHtml(by) + '</b> · ' + new Date(at).toLocaleString('en-GB') : ''}</div>`;
+                const row = (seat, by, at) => `<div style="padding:4px 0;">${by ? '✅' : '◯'} ${this._committeeSeatName(seat)}${by ? ': <b>' + escHtml(by) + '</b>' + this._committeeRaised(cn, by) + ' · ' + new Date(at).toLocaleString('en-GB') : ''}</div>`;
                 const st = { pending: 'Waiting for signatures', approved: 'Signed: PO created', rejected: 'Sent back to Procurement' }[cn.poCommitteeStatus] || cn.poCommitteeStatus;
                 return `<div style="background:#EEF2FF;border:1px solid #C7D2FE;border-radius:10px;padding:14px 18px;margin-bottom:12px;font-size:13px;">
                     <div style="font-size:12px;font-weight:700;text-transform:uppercase;color:#3730A3;margin-bottom:6px;">${this._poTierLabel(cn.poCommitteeTier)}: ${st}</div>
                     <div>PO of ₦${Number(cn.poCommitteeTotal || 0).toLocaleString()} sent by ${escHtml(cn.poCommitteeRequestedBy || '')}${cn.sanctionsScreeningUrl ? ` · <a href="${escHtml(cn.sanctionsScreeningUrl)}" target="_blank" rel="noopener">sanctions screening</a>` : ''}</div>
-                    ${this._committeeSeats(cn).map(x => row(x, cn['poCommittee' + x + 'By'], cn['poCommittee' + x + 'At'])).join('')}
+                    ${this._committeeSeats(cn).map(x => row(x, cn['poCommittee' + x + 'By'], cn['poCommittee' + x + 'At'])).join('') + this._committeeOutNote(cn)}
                     ${cn.poCommitteeStatus === 'rejected' ? `<div style="color:#B91C1C;">Sent back by ${escHtml(cn.poCommitteeRejectedBy || '')}: ${escHtml(cn.poCommitteeRejectReason || '')}</div>` : ''}</div>`;
             },
             // ── Procurement Lead: payments above ₦1m on procurement concept notes, before Finance (fms_payment_procurement_lead.sql)
@@ -13903,7 +13960,7 @@ ${vendors.length > 1 ? `
                     if (!signerRole && role !== 'procurement') { const x = this._mySeatExtra.charAt(0).toUpperCase() + this._mySeatExtra.slice(1); rows = rows.filter(c => this._committeeSeats(c).includes(x)); }
                     rows.forEach(c => { const i = this.data.conceptNotes.findIndex(x => x.refNumber === c.refNumber); if (i !== -1) this.data.conceptNotes[i] = c; else this.data.conceptNotes.push(c); });
                     if (!rows.length) { el.innerHTML = ''; return; }
-                    const sigs = c => this._committeeSeats(c).map(x => `<div style="white-space:nowrap;">${c['poCommittee' + x + 'By'] ? '<span style="color:#059669;">✓</span>' : '<span style="color:#9CA3AF;">◯</span>'} ${this._committeeSeatName(x)}${c['poCommittee' + x + 'By'] ? ': ' + escHtml(c['poCommittee' + x + 'By']) : ''}</div>`).join('');
+                    const sigs = c => this._committeeSeats(c).map(x => `<div style="white-space:nowrap;">${c['poCommittee' + x + 'By'] ? '<span style="color:#059669;">✓</span>' : '<span style="color:#9CA3AF;">◯</span>'} ${this._committeeSeatName(x)}${c['poCommittee' + x + 'By'] ? ': ' + escHtml(c['poCommittee' + x + 'By']) + this._committeeRaised(c, c['poCommittee' + x + 'By']) : ''}</div>`).join('') + this._committeeOutNote(c);
                     const vend = c => { let v = []; try { v = JSON.parse(c.poCommitteeVendorsJson || c.vendorsJson || '[]'); if (typeof v === 'string') v = JSON.parse(v); } catch (e) {}
                         return (v || []).map(x => `${escHtml(x.name || '')}: ${escHtml(x.items || '')} · ₦${(Number(x.amount || 0) * (x.qty || 1)).toLocaleString()}`).join('<br>'); };
                     el.innerHTML = `<div style="background:#EEF2FF;border:2px solid #6366F1;border-radius:12px;padding:20px;margin-bottom:28px;">
@@ -13913,7 +13970,7 @@ ${vendors.length > 1 ? `
                         ${rows.map(c => `<tr>
                             <td><a href="#" onclick="event.preventDefault();app.viewConceptNote('${c.refNumber}')"><b>${escHtml(c.refNumber)}</b></a><div style="font-size:11px;color:#6B7280;">${escHtml(c.projectCode || '')}</div></td>
                             <td>${escHtml(c.activityTitle || '')}<div style="font-size:11px;color:#6B7280;">Raised by ${escHtml(c.staffName || '')}${c.poCommitteeRequestedBy ? ' · sent by ' + escHtml(c.poCommitteeRequestedBy) : ''}</div></td>
-                            <td style="font-size:12px;">${vend(c)}${c.quotationAnalysisJson ? `<div><a href="#" onclick="event.preventDefault();app.showQuotationAnalysis('${c.refNumber}')">Quotation analysis</a></div>` : ''}${c.sanctionsScreeningUrl ? `<div><a href="${escHtml(c.sanctionsScreeningUrl)}" target="_blank" rel="noopener">Sanctions screening</a></div>` : ''}<div style="font-size:11px;color:#4338CA;margin-top:4px;">${this._poTierLabel(c.poCommitteeTier)}</div></td>
+                            <td style="font-size:12px;">${vend(c)}${c.quotationAnalysisJson ? `<div><a href="#" onclick="event.preventDefault();app.viewQuotationAnalysis('${c.refNumber}')">Quotation analysis</a></div>` : ''}${c.sanctionsScreeningUrl ? `<div><a href="${escHtml(c.sanctionsScreeningUrl)}" target="_blank" rel="noopener">Sanctions screening</a></div>` : ''}<div style="font-size:11px;color:#4338CA;margin-top:4px;">${this._poTierLabel(c.poCommitteeTier)}</div></td>
                             <td style="font-weight:700;">₦${Number(c.poCommitteeTotal || 0).toLocaleString()}${Number(c.poCommitteeCumulative || 0) > Number(c.poCommitteeTotal || 0) + 0.01 ? `<div style="font-size:11px;color:#6B7280;font-weight:400;">All POs on the note: ₦${Number(c.poCommitteeCumulative).toLocaleString()}</div>` : ''}</td>
                             <td>₦${Number(c.varianceApprovedAt ? c.actualProcurementCost : c.estimatedCost || 0).toLocaleString()}${c.varianceApprovedAt ? '<div style="font-size:11px;color:#B45309;">cost increase approved by ' + escHtml(c.varianceApprovedBy || '') + '</div>' : ''}</td>
                             ${c.poCommitteeStatus === 'rejected'
@@ -13931,7 +13988,7 @@ ${vendors.length > 1 ? `
                 if (!cn || !this._committeeMine(cn)) { alert('This PO is not waiting for your signature.'); return; }
                 const seat = this._committeeSeatName(this._committeeSeat(cn));
                 const sig = await this._showSignaturePad(this._poTierLabel(cn.poCommitteeTier),
-                    `I, ${this.currentUser}, sign as ${seat}${Number(cn.poCommitteeTier) >= 2 ? ' on the procurement committee' : ''} and approve the vendor selection and the PO of ₦${Number(cn.poCommitteeTotal).toLocaleString()} for ${ref} (${cn.activityTitle || ''}).`);
+                    `I, ${this.currentUser}, sign as ${seat}${Number(cn.poCommitteeTier) >= 2 ? ' on the procurement committee' : ''}${this._committeeRaised(cn, this.currentUser)} and approve the vendor selection and the PO of ₦${Number(cn.poCommitteeTotal).toLocaleString()} for ${ref} (${cn.activityTitle || ''}).`);
                 if (!sig) return;
                 try {
                     const { data, error } = await supabaseClient.rpc('po_committee_sign', { p_ref: ref, p_signature: sig });
