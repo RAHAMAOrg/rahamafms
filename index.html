@@ -667,6 +667,22 @@
 .dash-new>button:hover,.btn.btn-gold:hover:not(:disabled){background:#DDAB25!important}
 /* Drop-downs white like the other boxes, not the browser's grey */
 select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
+/* Concept note page: reads like a document */
+.cnv{font-size:15px;line-height:1.55}.cnv h3{font-size:16px;font-weight:700;margin:0 0 10px}.cnv section,.cnv .form-group.full-width{margin:0 0 32px}.cnv p{margin:0}.cnv .user{white-space:pre-wrap;overflow-wrap:anywhere;max-width:68ch}
+.cnv-top{display:flex;justify-content:space-between;gap:32px;align-items:flex-start;margin-bottom:26px!important;border:0!important;padding:0!important}.cnv-top h2{font-size:27px!important;line-height:1.25;font-weight:800;margin:0 0 8px;overflow-wrap:anywhere;text-wrap:balance}.cnv-top p{color:#4B5A52;font-size:14.5px}.cnv-amt{text-align:right;white-space:nowrap}.cnv-amt b{display:block;font-size:27px;line-height:1.25;font-weight:800;font-variant-numeric:tabular-nums}.cnv-amt span{color:#4B5A52;font-size:14.5px}
+.cnv-act{background:#173D2B;color:#fff;border-radius:12px;padding:6px 24px;margin-bottom:34px}.cnv-part{display:flex;flex-wrap:wrap;gap:14px 24px;align-items:center;justify-content:space-between;padding:14px 0}.cnv-part+.cnv-part{border-top:1px solid #ffffff2e}.cnv-part .t{flex:1 1 260px}.cnv-part .t>b{font-size:16px;display:block}.cnv-part .t>span{display:block;color:#CFE2D7;font-size:14px}.cnv-part .t>span *{color:inherit!important}
+.cnv-part .b{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:flex-end}.cnv-part .b br{display:none}.cnv-part .b>div:not([style*="background"]){flex-basis:100%;color:#B7D3C3!important;max-width:none!important;margin:0!important;text-align:right;order:10}.cnv-part .b>.action-btn{min-width:0!important;margin:0!important;padding:11px 18px!important;border-radius:9px!important;font-size:14.5px!important;background:none!important;color:#fff!important;border:1px solid #ffffff66!important}.cnv-part .b>.action-btn:hover{background:#ffffff1f!important}.cnv-part .b>.action-btn.approve:first-of-type{background:#E8B93A!important;border-color:#E8B93A!important;color:#1B1A10!important;font-weight:700;order:9}.cnv-part .b>.action-btn.approve:first-of-type:hover{background:#DDAB25!important}
+.cnv-part .m{flex:1 1 100%;background:#fff;color:#17251E;border-radius:9px;padding:14px 16px}.cnv-part .m>div{margin-top:0!important}.cnv-part .d{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px!important}.cnv-part .d .action-btn{min-width:0;margin:0}.cnv-act .skip{background:none;border:0;color:#E8B93A;font-weight:600;font-size:14px;padding:4px 0 12px;cursor:pointer}
+.cnv-state{background:#E3F0E8;color:#173D2B;border-radius:12px;padding:14px 20px;margin-bottom:34px;overflow-wrap:anywhere}.cnv-state .bad{color:#B42318}
+.cnv-two{display:grid;grid-template-columns:minmax(0,1fr) 230px;gap:48px}.cnv-side dl{margin:0 0 30px}.cnv-side dt{font-size:13px;color:#4B5A52}.cnv-side dd{margin:0 0 14px;font-weight:600}
+.cnv ol,.cnv-sign{list-style:none;margin:0;padding:0}.cnv li{list-style:none;position:relative;padding:0 0 18px 32px}.cnv li:before{content:"";position:absolute;left:9px;top:20px;bottom:0;width:2px;background:#C9D6CE}.cnv li:last-child:before{display:none}.cnv li i{position:absolute;left:0;top:2px;width:20px;height:20px;border-radius:50%;box-sizing:border-box;background:#1F6F4A}.cnv li.ok i:after{content:"";position:absolute;left:7px;top:3.500px;width:5px;height:9px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}.cnv li.now i{background:#E8B93A;box-shadow:0 0 0 4px #E8B93A40}.cnv li.nxt i{background:#F2F6F3;border:2px solid #C9D6CE}.cnv li.bad i{background:#B42318}.cnv li b{display:block;line-height:1.4}.cnv li span{display:block;font-size:13px;color:#4B5A52;overflow-wrap:anywhere}.cnv li.nxt b{color:#4B5A52;font-weight:600}
+.cnv-bud{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}.cnv-bud th{background:none!important;text-transform:none!important;letter-spacing:0!important;font-size:13px!important;font-weight:600;color:#4B5A52!important;padding:0 0 8px!important;text-align:left;border-bottom:1px solid #C9D6CE!important}.cnv-bud td{padding:11px 0!important;border:0!important;border-bottom:1px solid #E1E9E4!important;font-size:15px!important;vertical-align:top}.cnv-bud .r{text-align:right;padding-left:16px!important;white-space:nowrap}.cnv-bud small{display:none;color:#4B5A52;font-size:13px}.cnv-bud .tot td{font-weight:800;border-bottom:0!important}.cnv-bud tr:hover td{background:none}
+.cnv-docs{display:flex;flex-wrap:wrap;gap:10px}.cnv-docs h3{flex:0 0 100%;margin:0}.cnv-more>div{display:flex;flex-wrap:wrap;gap:10px}.cnv .btn-secondary{padding:10px 16px;font-size:14px;border-color:#C9D6CE!important;color:#1F6F4A!important;background:#fff}.cnv label{text-transform:none!important;letter-spacing:0!important}
+@media(max-width:1180px){.cnv-two{grid-template-columns:minmax(0,1fr) 200px;gap:32px}}
+@media(max-width:820px){.cnv-top{display:block}.cnv-top h2,.cnv-amt b{font-size:22px!important}.cnv-amt{text-align:left;margin-top:12px}.cnv-act{padding:4px 18px}.cnv-part .t{flex-basis:100%}.cnv-part .b{width:100%}.cnv-part .b>.action-btn{flex:1 1 40%}.cnv-part .b>.action-btn.approve:first-of-type{flex-basis:100%}.cnv-part .b>div:not([style*="background"]){text-align:left}.cnv-two{display:block}.cnv-side{border-top:1px solid #C9D6CE;padding-top:26px}.cnv-bud .wide{display:none}.cnv-bud small{display:block}}
+/* One font everywhere: buttons, menu and boxes too */
+button,input,select,textarea{font-family:inherit}
+.btn-group.full-width{grid-column:1/-1}
 /* Links in the page green, not the browser's blue */
 #mainContent a:not(.btn):not(.action-btn):not([style*="color"]){color:#1F6F4A}
 /* A lone button in a table row is as wide as its words, and stays inside the table */
@@ -1280,6 +1296,16 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
                 return true;
             },
 
+            // A page can only draw while the person is still on it. Each move to another page takes a new number;
+            // a slow page that finishes after they have left draws on a spare sheet nobody sees.
+            _page(seq) {
+                const real = document.getElementById('mainContent'), mine = seq === undefined ? (this._navSeq || 0) : seq, spare = document.createElement('div');
+                const el = () => (this._navSeq || 0) === mine ? real : spare;
+                return new Proxy(real, { get: (t, k) => { const e = el(), v = e[k]; return typeof v === 'function' ? v.bind(e) : v; }, set: (t, k, v) => { el()[k] = v; return true; } });
+            },
+            _moveOn() { this._navSeq = (this._navSeq || 0) + 1; },
+            // True when the person chose another page after the last thing they clicked here
+            _movedAway() { return !!this._navByMenu && this._actSeq !== undefined && this._actSeq !== this._navSeq; },
             showLoading() {
                 const content = document.getElementById('mainContent');
                 content.innerHTML = '<div class="loading-spinner"><i class="fas fa-spinner fa-spin"></i></div>';
@@ -1314,7 +1340,7 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
             },
 
             // After a decision: read back only what was decided, show the next screen, and refresh the rest behind it
-            async _afterDecision(table, refs) {
+            async _afterDecision(table, refs, atPage) {
                 const key = { concept_notes: 'conceptNotes', payments: 'payments', retirements: 'retirements' }[table], want = [].concat(refs);
                 let ok = false;
                 try {
@@ -1326,6 +1352,7 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
                     }
                 } catch (e) { /* full load below */ }
                 if (!ok) await this.loadData(); else this._refreshBehind();
+                if (atPage !== undefined && atPage !== this._navSeq) { this._nextMode = null; try { this._refreshSectionNav(); } catch (e) {} return; }
                 this.showView('approvals');
             },
             async _refreshBehind() {
@@ -1352,7 +1379,7 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
                     this.clearCache(); this.renderNotificationBadge();
                     const at = this._navCur, busy = document.querySelector('.ui-ov, .modal.active, #signaturePadModal') || /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
                     if (before !== waiting() && at && !at.detail && at.view === 'approvals' && this._curView === 'approvals' && !busy) {
-                        const y = window.scrollY; await this.renderApprovals(document.getElementById('mainContent')); window.scrollTo(0, y);
+                        const y = window.scrollY; await this.renderApprovals(this._page()); window.scrollTo(0, y);
                     }
                 } catch (e) { console.warn('Background refresh failed', e); }
                 finally { this._refreshing = false; if (this._refreshAgain) { this._refreshAgain = false; this._refreshBehind(); } }
@@ -1362,7 +1389,7 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
                 // These used to load one after another; they don't depend on each other.
                 const _safe = q => Promise.resolve(q).then(r => r || { data: null }, () => ({ data: null }));
                 const poRoundsP = this._loadPoRounds();
-                const projectsP = _safe(supabaseClient.from('projects').select('*').eq('active', true).order('code'));
+                const projectsP = _safe(supabaseClient.from('projects').select('*').order('code'));
                 const rolesP = _safe(supabaseClient.from('user_roles').select('*'));
                 try {
                     // Signature images are left out of list loads (they were ~27 MB of
@@ -1374,12 +1401,7 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
                     try {
                         const { data: dbProjects } = await projectsP;
                         if (dbProjects && dbProjects.length > 0) {
-                            this.data.projects = dbProjects.map(p => ({
-                                code: p.code, name: p.name, budget: Number(p.budget||0),
-                                donor: p.donor||'', startDate: p.startDate||'', endDate: p.endDate||'',
-                                budgetLimit_bo: Number(p.budgetLimit_bo||1000000),
-                                id: p.id
-                            }));
+                            this._setProjects(dbProjects);
                         }
                     } catch(e) { /* use hardcoded projects */ }
 
@@ -1632,6 +1654,7 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
                     `<button class="action-btn reject" onclick="app.rejectRetirement('${r.refNumber}')">✗ Reject</button>`;
             },
             async advancePaymentStage(refNumber) {
+                const atPage = this._navSeq;
                 const payment = this.data.payments.find(p => p.refNumber === refNumber);
                 if (!payment) return;
                 const stage = this._financeStageForCurrentStatus(payment.status);
@@ -1733,7 +1756,7 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
                         }
                         alert(`Payment ${this._financeStageLabel(stage).toLowerCase()}d. ${nextOfficers.length ? nextOfficers.join(' and ') + ' have been notified.' : ''}`);
                     }
-                    await this._afterDecision('payments', refNumber);
+                    await this._afterDecision('payments', refNumber, atPage);
                 } catch (error) { console.error('Finance stage error:', error); alert('Error processing: ' + error.message); }
             },
             // The database can refuse a change quietly (no error, nothing saved). Check that the record really moved before saying so.
@@ -1746,6 +1769,7 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
                 throw new Error('NOT SAVED. The database refused the change to ' + refNumber + ', so it is still waiting. Tell the system administrator; do not sign it again.');
             },
             async advanceRetirementStage(refNumber) {
+                const atPage = this._navSeq;
                 const retirement = this.data.retirements.find(r => r.refNumber === refNumber);
                 if (!retirement) return;
                 const stage = this._financeStageForCurrentStatus(retirement.status);
@@ -1800,7 +1824,7 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
                         }
                         alert(`Retirement ${this._financeStageLabel(stage).toLowerCase()}d. ${nextOfficers.length ? nextOfficers.join(' and ') + ' have been notified.' : ''}`);
                     }
-                    await this._afterDecision('retirements', refNumber);
+                    await this._afterDecision('retirements', refNumber, atPage);
                 } catch (error) { console.error('Finance stage error:', error); alert('Error processing: ' + error.message); }
             },
             getMyConceptNotes() { if (!this.cache.myConceptNotes) this.cache.myConceptNotes = this.data.conceptNotes.filter(cn => cn.staffName === this.currentUser); return this.cache.myConceptNotes; },
@@ -1861,7 +1885,7 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
             _askDossierPart(cn) {
                 return new Promise(done => {
                     document.getElementById('dosPart')?.remove();
-                    const al = this._allocate(cn, cn.estimatedCost), nm = c => ((this.data.projects || []).find(p => p.code === c) || {}).name;
+                    const al = this._allocate(cn, cn.estimatedCost), nm = c => (this._allProjects().find(p => p.code === c) || {}).name;
                     const o = document.createElement('div'); o.id = 'dosPart'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-labelledby', 'dosPartT');
                     o.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:100000;display:flex;align-items:center;justify-content:center;padding:16px;';
                     const b = (v, t, d) => `<button type="button" data-v="${escHtml(v)}" style="display:block;width:100%;text-align:left;padding:12px 14px;border:1px solid #E1E9E4;border-radius:10px;background:#fff;margin-bottom:10px;cursor:pointer;font-family:inherit;color:#111;"><b style="font-size:14px;">${t}</b><br><span style="font-size:12px;color:#555;">${d}</span></button>`;
@@ -1879,7 +1903,7 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
             // One project's share of the budget, the payments and the retirement, beside the full amounts
             _dossierShare(cn, code, payments, retirements) {
                 const m = n => '₦' + Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-                const pct = (Math.round(this._splitFraction(cn, code) * 1000) / 10) + '%', nm = ((this.data.projects || []).find(p => p.code === code) || {}).name;
+                const pct = (Math.round(this._splitFraction(cn, code) * 1000) / 10) + '%', nm = (this._allProjects().find(p => p.code === code) || {}).name;
                 const I = this._itemsOf(cn), part = v => this._allocate(cn, v)[code], partP = (p, v) => this._splitOf(p) || p.projectCode ? (this._splitOf(p) ? this._allocate(p, v)[code] || 0 : p.projectCode === code ? Number(v || 0) : 0) : part(v), bl = this._splitOf(cn).filter(e => e.project_code === code && e.budget_line).map(e => e.budget_line + (e.line_name ? ' · ' + e.line_name : ''));
                 const row = (l, v, bold, mine) => `<tr${bold ? ' style="font-weight:700;"' : ''}><td>${l}</td><td style="text-align:right;">${m(v)}</td><td style="text-align:right;">${m(mine == null ? part(v) : mine)}</td></tr>`;
                 const head = t => `<table class="keep"><thead><tr><th>${t}</th><th style="text-align:right;width:20%;">Full amount</th><th style="text-align:right;width:24%;">${escHtml(code)} pays${I ? '' : ' (' + pct + ')'}</th></tr></thead><tbody>`;
@@ -1899,7 +1923,7 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
             // In one project's dossier the other projects are not named. Reference numbers stay as they are, to match the documents.
             _hideOtherProjects(html, cn, code) {
                 const words = [];
-                this._projCodes(cn).filter(c => c !== code).forEach(c => { words.push(c); const p = (this.data.projects || []).find(z => z.code === c); if (p && p.name && p.name.trim().length > 4) words.push(p.name.trim()); });
+                this._projCodes(cn).filter(c => c !== code).forEach(c => { words.push(c); const p = this._allProjects().find(z => z.code === c); if (p && p.name && p.name.trim().length > 4) words.push(p.name.trim()); });
                 if (!words.length) return html;
                 const re = new RegExp('(^|[^\\w/-])(' + words.map(w => escHtml(w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).sort((a, b) => b.length - a.length).join('|') + ')(?![\\w/-])', 'gi');
                 return html.replace(/>[^<]+</g, t => t.replace(re, '$1another RAHAMA project'));
@@ -1912,7 +1936,7 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
                 const td = 'padding:7px 10px;border:1px solid #C9DDD0;';
                 return `<table class="keep" style="width:100%;border-collapse:collapse;font-size:12.5px;margin-top:4px;">${caption ? `<caption style="text-align:left;font-weight:700;padding-bottom:4px;">${escHtml(caption)}</caption>` : ''}
                     <tr style="background:#E3F0E8;"><th style="${td}text-align:left;">Project</th><th style="${td}text-align:left;">Budget line</th><th style="${td}text-align:right;">Share</th><th style="${td}text-align:right;">Amount (₦)</th></tr>
-                    ${S.map((e, i) => { const a = i === S.length - 1 ? Math.round((total - used) * 100) / 100 : Math.round(total * Number(e.amount) / t * 100) / 100; used += a; const p = (this.data.projects || []).find(z => z.code === e.project_code);
+                    ${S.map((e, i) => { const a = i === S.length - 1 ? Math.round((total - used) * 100) / 100 : Math.round(total * Number(e.amount) / t * 100) / 100; used += a; const p = this._allProjects().find(z => z.code === e.project_code);
                         return `<tr><td style="${td}">${escHtml(e.project_code)}${p && p.name ? ' · ' + escHtml(p.name) : ''}</td><td style="${td}">${e.budget_line ? escHtml(e.budget_line + (e.line_name ? ' · ' + e.line_name : '')) : 'Finance will choose'}</td><td style="${td}text-align:right;">${(Number(e.amount) / t * 100).toFixed(1)}%</td><td style="${td}text-align:right;">${a.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td></tr>`; }).join('')}
                     <tr style="font-weight:700;background:#F3F8F5;"><td style="${td}" colspan="2">Total</td><td style="${td}text-align:right;">100%</td><td style="${td}text-align:right;">${total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td></tr></table>`;
             },
@@ -1944,7 +1968,7 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
             // Items down the side, projects across the top
             _itemTable(cn) {
                 const I = this._itemsOf(cn), S = this._splitOf(cn), codes = this._projCodes(cn), m = n => Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-                const td = 'padding:7px 10px;border:1px solid #C9DDD0;', nm = c => ((this.data.projects || []).find(p => p.code === c) || {}).name;
+                const td = 'padding:7px 10px;border:1px solid #C9DDD0;', nm = c => (this._allProjects().find(p => p.code === c) || {}).name;
                 const bl = c => S.filter(e => e.project_code === c && e.budget_line).map(e => e.budget_line + (e.line_name ? ' · ' + e.line_name : '')).join(', ');
                 return `<table class="keep" style="width:100%;border-collapse:collapse;font-size:12.5px;margin-top:4px;"><tr style="background:#E3F0E8;"><th style="${td}text-align:left;">Item</th><th style="${td}text-align:left;">Paid by</th><th style="${td}text-align:right;">Total (₦)</th>${codes.map(c => `<th style="${td}text-align:right;">${escHtml(c)} (₦)</th>`).join('')}</tr>
                     ${I.map(i => { const p = {}; this._itemsSplit([i], null, Number(i.amount)).forEach(e => { p[e.project_code] = e.amount; });
@@ -2013,7 +2037,7 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
             _cnProjRender() {
                 const P = this._cnProjects(), many = P.length > 1, box = document.getElementById('cnProjExtra'); if (!box) return;
                 const today = new Date().toISOString().slice(0, 10), rest = (this.data.projects || []).filter(p => !P.includes(p.code) && (!p.endDate || String(p.endDate).slice(0, 10) >= today));
-                box.innerHTML = `${(app._cnExtra || []).map(c => { const p = (this.data.projects || []).find(z => z.code === c) || {}; return `<span style="display:inline-flex;gap:8px;align-items:center;background:#F3F8F5;border:1px solid #C9DDD0;border-radius:16px;padding:5px 8px 5px 12px;font-size:12.5px;font-weight:600;margin:6px 6px 0 0;">${escHtml(c)}${p.name ? ' · ' + escHtml(p.name) : ''}<button type="button" aria-label="Remove ${escHtml(c)}" onclick="app._cnDropProject('${escHtml(c)}')" style="border:none;background:none;color:#B42318;font-size:15px;cursor:pointer;line-height:1;padding:2px 4px;">✕</button></span>`; }).join('')}
+                box.innerHTML = `${(app._cnExtra || []).map(c => { const p = this._allProjects().find(z => z.code === c) || {}; return `<span style="display:inline-flex;gap:8px;align-items:center;background:#F3F8F5;border:1px solid #C9DDD0;border-radius:16px;padding:5px 8px 5px 12px;font-size:12.5px;font-weight:600;margin:6px 6px 0 0;">${escHtml(c)}${p.name ? ' · ' + escHtml(p.name) : ''}<button type="button" aria-label="Remove ${escHtml(c)}" onclick="app._cnDropProject('${escHtml(c)}')" style="border:none;background:none;color:#B42318;font-size:15px;cursor:pointer;line-height:1;padding:2px 4px;">✕</button></span>`; }).join('')}
                     ${P.length && rest.length ? `<select id="cnAddProject" aria-label="Add another project" onchange="app._cnAddProject(this)" style="margin-top:8px;padding:8px 10px;border:1px dashed #C9DDD0;border-radius:8px;background:#F3F8F5;color:#1F6F4A;font-size:13px;font-weight:600;width:auto;max-width:100%;"><option value="">+ Add another project</option>${rest.map(p => `<option value="${escHtml(p.code)}">${escHtml(p.code)} · ${escHtml(p.name || '')}</option>`).join('')}</select>` : ''}
                     ${many ? '<span class="form-hint" style="display:block;">In the budget table, choose which project pays for each line.</span>' : ''}`;
                 document.querySelectorAll('.cnPj').forEach(e => { e.style.display = many ? '' : 'none'; });
@@ -2075,7 +2099,7 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
                 el.innerHTML = `<table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:10px;background:#fff;"><tr style="background:#E3F0E8;"><th style="${td}text-align:left;">What each project pays</th><th style="${td}text-align:right;">On this PO</th><th style="${td}text-align:right;">Approved</th></tr>${this._projCodes(cn).map(c => `<tr><td style="${td}"><b>${escHtml(c)}</b></td><td style="${td}text-align:right;">${m(T[c])}${T[c] > lim[c] + 0.05 ? ' <b style="color:#B42318;">above approved</b>' : ''}</td><td style="${td}text-align:right;">${m(lim[c])}</td></tr>`).join('')}</table>`;
             },
             updateProjectBudget(projectCode) {
-                const project = this.data.projects.find(p => p.code === projectCode);
+                const project = this._allProjects().find(p => p.code === projectCode);
                 const infoDiv = document.getElementById('budgetInfo');
                 if (project && infoDiv) {
                     const spent = this.getProjectSpent(projectCode);
@@ -2247,6 +2271,7 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
             _NAV_STATE: ['_ppCurrent', '_ppViewing', '_ppCnOpen', '_curView', '_gr', '_grFiles', '_grInv', '_prForm'],
             _navInit() {
                 if (this._navOn) return; this._navOn = true;
+                document.addEventListener('click', () => { this._actSeq = this._navSeq; this._navByMenu = false; }, true);
                 this._navStack = []; this._navCur = null; this._navWrites = 0; this._navSkip = 0; this._navTyped = false;
                 this._NAV_DETAIL.forEach(n => { const f = this[n]; if (typeof f !== 'function') return;
                     this[n] = function (...a) { this._navPush({ key: n + ':' + (a[0] == null ? '' : a[0]), detail: true, redo: () => this[n](...a) }); return f.apply(this, a); }; });
@@ -2271,7 +2296,7 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
             },
             _navPush(next) {
                 if (!this._navOn) return;
-                this._navTick = null;
+                this._navTick = null; this._moveOn();
                 const c = document.getElementById('mainContent'), cur = this._navCur, nodes = [...c.childNodes], top = this._navStack[this._navStack.length - 1];
                 if (cur && cur.key === next.key) { cur.redo = next.redo; this._navTyped = false; return; }
                 const loading = !c.children.length || (c.children.length === 1 && c.firstElementChild.classList.contains('loading-spinner'));
@@ -2295,7 +2320,7 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
             },
             _navTo(i, fresh, fromPop) {
                 const s = this._navStack, e = s[i], k = s.length - i, c = document.getElementById('mainContent'); if (!e) return;
-                s.length = i;
+                s.length = i; this._moveOn(); if (window.event) this._navByMenu = true;
                 if (!fromPop) { this._navSkip++; try { history.go(-k); } catch (x) { this._navSkip--; } }
                 this._navCur = { key: e.key, detail: e.detail, view: e.view, redo: e.redo }; this._navTyped = false;
                 Object.assign(this, e.st);
@@ -2326,6 +2351,9 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
                 // After a decision the page asks for 'approvals' or 'dashboard' itself (no click):
                 // go back to the list the item was opened from instead.
                 const clicked = window.event && ['click', 'keydown'].includes(window.event.type);
+                // Something they finished earlier must not pull them off the page they have since chosen
+                if (!again && !clicked && ['approvals', 'dashboard'].includes(viewName) && this._movedAway()) { this._nextMode = null; return; }
+                if (clicked) this._navByMenu = true;
                 if (!again && !clicked && this._navOn && this._navCur && this._navCur.detail && ['approvals', 'dashboard'].includes(viewName)) {
                     let i = this._navStack.length - 1; while (i >= 0 && this._navStack[i].detail) i--;
                     if (i >= 0 && this._navStack[i].view !== 'approvals') { this._nextMode = null; this._navTo(i, true); return; }
@@ -2346,8 +2374,8 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
                 if (targetBtn) targetBtn.classList.add('active');
                 if (!again) this._navPush({ key: 'view:' + viewName, view: viewName, detail: false, redo: () => this.showView(viewName, true) });
                 this._markSection(viewName);
-                this._curView = viewName;
-                const content = document.getElementById('mainContent');
+                this._curView = viewName; this._moveOn();
+                const content = this._page();
                 if (!this.currentUser) {
                     content.innerHTML = `<div class="empty-state"><h2>User session not found</h2><p>Please login from the Staff Portal.</p></div>`;
                     return;
@@ -2381,7 +2409,7 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
                         case 'secOps': this.renderSection(content, 'ops'); break;
                         case 'secReports': this.renderSection(content, 'reports'); break;
                     }
-                }, 100);
+                }, 0);
             },
 
             // ---- Grouped menu: five sections, each a page of grouped boxes (like the Staff Portal).
@@ -2739,7 +2767,7 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
                 this._drawExceptions(content);
             },
             _drawExceptions(content) {
-                content = content || document.getElementById('mainContent');
+                content = content || this._page();
                 const K = this._excKinds(), rows = this._excRows || [], f = this._excFilter;
                 const proj = this._excProject || '';
                 const inProj = rows.filter(r => !proj || r.project_code === proj);
@@ -2808,7 +2836,7 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
                 this._drawBudgetLog(content);
             },
             _drawBudgetLog(content) {
-                content = content || document.getElementById('mainContent');
+                content = content || this._page();
                 const all = this._pblRows || [], proj = this._pblProject || '', onlyMoney = this._pblMoney !== false;
                 const rows = all.filter(r => (!proj || r.project_code === proj) && (!onlyMoney || ['budget', 'budgetLimit_bo'].includes(r.field)));
                 const projects = [...new Set(all.map(r => r.project_code))].sort();
@@ -2903,7 +2931,7 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
                 return 'approved';
             },
             renderMyConceptNotes(content) {
-                content = content || document.getElementById('mainContent');
+                content = content || this._page();
                 const f = this._mcnF = this._mcnF || { g: 'all', q: '', p: '' };
                 const all = (this.data.conceptNotes || []).filter(c => c.staffName === this.currentUser)
                     .sort((a, b) => new Date(b.submittedDate || 0) - new Date(a.submittedDate || 0));
@@ -2950,7 +2978,7 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
                 let committed = 0, paid = 0;
                 const paidPart = c => (this.data.payments || []).filter(p => p.conceptNoteRef === c.refNumber && p.status === 'paid').reduce((t, p) => t + this._partOf(this._splitOf(c) && p.projectCode ? p : c, pr.code, p.amount), 0);
                 cns.forEach(c => { const pd = paidPart(c); paid += pd; committed += c.status === 'closed' ? pd : Math.max(this._partOf(c, pr.code, c.estimatedCost), pd); });
-                const budget = Number(pr.budget || 0);
+                const budget = Number(pr.budget || 0), before = Number(pr.spent_before || 0); committed += before; paid += before;   // spent before the FMS was live
                 return { code: pr.code, name: pr.name, budget, committed, paid, held: Math.max(0, committed - paid), left: budget - committed };
             },
             _dashBudget() {
@@ -3529,7 +3557,7 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
                 if (!cn) return;
                 const payments = this.data.payments.filter(p => p.conceptNoteRef === cn.refNumber);
                 const progress = this.getConceptNoteProgress(cn);
-                const content = document.getElementById('mainContent');
+                const content = this._page();
                 content.innerHTML = `
                     <div class="header"><h2>Track Concept Note</h2><p>Follow your concept note through the approval process</p></div>
                     <div class="progress-tracker">
@@ -3716,6 +3744,7 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
             
             // Security officer reviews travel and grants or denies clearance.
             async showSecurityReview(refNumber) {
+                const page = this._page();
                 if (!this._isSecurityOfficer()) { alert('Only the designated security officer can grant clearance.'); return; }
                 let cn = this.data.conceptNotes.find(c => c.refNumber === refNumber);
                 if (!cn) {
@@ -3725,7 +3754,7 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
                 }
                 let t = {};
                 try { if (cn.travelDetailsJson) t = JSON.parse(cn.travelDetailsJson); } catch(e) {}
-                const content = document.getElementById('mainContent');
+                const content = page;
                 const row = (l,v) => `<div><div style="font-size:11px;color:#6B7280;text-transform:uppercase;letter-spacing:.4px;">${l}</div><div style="font-weight:600;font-size:13px;margin-top:2px;white-space:pre-wrap;">${escHtml(v)||'—'}</div></div>`;
                 content.innerHTML = `
                     <div class="header"><h2>🛡️ Security Clearance</h2>
@@ -3795,6 +3824,7 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
             },
 
             async submitSecurityClearance(event, refNumber) {
+                const atPage = this._navSeq;
                 event.preventDefault();
                 const risk   = document.getElementById('secRisk').value;
                 const route  = document.getElementById('secRoute').value.trim();
@@ -3837,7 +3867,7 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
                         'success', refNumber);
                     this.clearCache();
                     alert(`Clearance granted (${risk} risk).\n\n${cn.requiresProcurement === 'yes' ? 'Sent to Procurement.' : 'Staff can now request payment.'}`);
-                    await this._afterDecision('concept_notes', refNumber);
+                    await this._afterDecision('concept_notes', refNumber, atPage);
                 } catch(e) {
                     alert('Error saving clearance: ' + e.message);
                 } finally {
@@ -3846,6 +3876,7 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
             },
 
             async denySecurityClearance(refNumber) {
+                const atPage = this._navSeq;
                 const reason = (await uiPrompt('Reason for denying security clearance:\n\nThe concept note will be closed and the staff member must submit a new one.'));
                 if (reason === null) return;
                 if (!reason.trim()) { alert('A reason is required.'); return; }
@@ -3869,7 +3900,7 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
                         'error', refNumber);
                     this.clearCache();
                     alert('Clearance denied. The concept note is now closed.');
-                    await this._afterDecision('concept_notes', refNumber);
+                    await this._afterDecision('concept_notes', refNumber, atPage);
                 } catch(e) { alert('Error: ' + e.message); }
             },
 
@@ -5499,6 +5530,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
             },
             
             async approveConceptNote(refNumber, action, withNote) {
+                const atPage = this._navSeq;
                 const cn = this.data.conceptNotes.find(c => c.refNumber === refNumber);
                 if (!cn) return;
                 let updates = {};
@@ -5626,7 +5658,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                         const procUsers = Object.entries(this.data.roles).filter(([,r]) => r === 'procurement').map(([n]) => n);
                         for (const p of procUsers) { await this.createNotification(p, `Concept note ${refNumber} has been sent to Procurement for processing.`, 'info', refNumber); }
                     }
-                    alert('Concept note processed successfully!'); await this._afterDecision('concept_notes', refNumber);
+                    alert('Concept note processed successfully!'); await this._afterDecision('concept_notes', refNumber, atPage);
                 } catch (error) { console.error('Approval error:', error); alert('Error processing concept note: ' + error.message); }
             },
             
@@ -5747,6 +5779,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     + '<button type="button" class="btn btn-primary" onclick="app.staffTakeBackCN(\'' + cn.refNumber + '\')" style="font-size:12px;padding:8px 14px;">✏️ Edit this concept note</button></div>';
             },
             async approverReturnCN(refNumber) {
+                const atPage = this._navSeq;
                 const cn = this.data.conceptNotes.find(c => c.refNumber === refNumber);
                 const reason = (await uiPrompt('Send back to ' + (cn ? cn.staffName : 'the staff member') + ' for correction.\n\nWhat needs to be corrected? (shown to them)'));
                 if (reason === null) return; if (!reason.trim()) { alert('Say what needs to be corrected.'); return; }
@@ -5755,7 +5788,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 await this._logAudit('concept_notes', refNumber, 'returned_by_approver', `Sent back to staff by ${this.currentUser}: ${reason.trim()}`);
                 if (cn) await this.createNotification(cn.staffName, `${this.currentUser} sent back your concept note ${refNumber} for correction: "${reason.trim()}". Open your dashboard to edit and resubmit.`, 'warning', refNumber);
                 alert('Sent back to the staff member for correction.');
-                await this._afterDecision('concept_notes', refNumber);
+                await this._afterDecision('concept_notes', refNumber, atPage);
             },
             async staffTakeBackCN(refNumber) {
                 if (!(await uiConfirm('Take ' + refNumber + ' back to edit?\n\nIt leaves the approver\'s list until you resubmit it.'))) return;
@@ -5773,16 +5806,57 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 // is done the next item waiting for this user opens straight away.
                 const mark = (html, key) => String(html).split('onclick="app.').join('onclick="app._markNext(\'' + key + '\');app.');
                 const others = this._itemsWaitingForMe().filter(r => r !== cn.refNumber).length;
-                return '<div class="form-group full-width" style="background:#F3F8F5;border:2px solid #173D2B;border-radius:12px;padding:16px 20px;">'
-                    + '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">'
-                    + '<div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#173D2B;">✍️ Your decision</div>'
-                    + (others ? '<button type="button" class="action-btn" onclick="app._openNextFrom(\'' + cn.refNumber + '\')" style="font-size:12px;">Skip to next (' + others + ' more waiting) ›</button>' : '')
-                    + '</div>'
-                    + parts.map(p => '<div style="margin-bottom:12px;padding-bottom:10px;border-bottom:1px dashed #C9DDD0;"><div style="font-size:13px;color:#2E3B34;margin-bottom:8px;">' + p.t + '</div>'
-                        + (p.d ? '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;">' + p.d + '</div>' : '')
-                        + '<div style="display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start;">' + mark(p.b, p.key) + '</div></div>').join('')
-                    + '<div style="font-size:11px;color:#6B7280;">After you decide, the next item waiting for you opens automatically.</div>'
-                    + '</div>';
+                // Short facts and buttons sit on the green bar; longer detail (receipts, spending) on white under them
+                return '<div class="cnv-act">' + parts.map(p => { const x = String(p.t), at = x.search(/<(div|table)/), lead = at < 0 ? x : x.slice(0, at), more = at < 0 ? '' : x.slice(at);
+                        return '<div class="cnv-part"><div class="t"><b>Waiting for you</b><span>' + lead + '</span>' + (p.key.startsWith('cn:') ? '<span>' + this._cnAfterYou(cn) + '</span>' : '') + '</div><div class="b">' + mark(p.b, p.key) + '</div>'
+                            + (more || p.d ? '<div class="m">' + more + (p.d ? '<div class="d">' + p.d + '</div>' : '') + '</div>' : '') + '</div>'; }).join('')
+                    + (others ? '<button type="button" class="skip" onclick="app._openNextFrom(\'' + cn.refNumber + '\')">Skip to the next one (' + others + ' more waiting) ›</button>' : '') + '</div>';
+            },
+            // Where the note goes once this person has approved it
+            _cnAfterYou(cn) {
+                const r = this.getUserRole(), proc = cn.requiresProcurement === 'yes';
+                if (cn.status !== 'pending' || !['budgetOwner', 'ed'].includes(r)) return '';
+                if (r === 'budgetOwner' && Number(cn.estimatedCost) > this._boLimit(cn)) return 'After you, it goes to the ED.';
+                return cn.travelRequired === 'yes' && cn.securityStatus !== 'cleared' ? 'After you, it goes to Security for travel clearance.' : proc ? 'After you, it goes to Procurement.' : 'After you, ' + escHtml(cn.staffName) + ' can request payment.';
+            },
+            _cnStateLine(cn) {
+                const W = { budgetOwner: 'the Budget Owner', ed: 'the ED', procurement: 'Procurement' }[cn.currentApprover] || 'approval', e = escHtml;
+                return ({ pending: '<b>Waiting for ' + W + '</b>', security_review: '<b>Waiting for Security clearance</b>', variance_review: '<b>Waiting for ' + W + '</b> because the PO costs more than was approved', approved: '<b>Approved</b>' + (cn.approvedBy ? ' by ' + e(cn.approvedBy) : ''),
+                    returned: '<b>Sent back to ' + e(cn.staffName) + '</b> to correct' + (cn.returnReason ? ': ' + e(cn.returnReason) : ''), rejected: '<b class="bad">Rejected</b>' + (cn.rejectedBy ? ' by ' + e(cn.rejectedBy) : '') + (cn.rejectionReason ? ': ' + e(cn.rejectionReason) : ''),
+                    closed: '<b>Closed</b>', cancelled: '<b>Cancelled</b>', withdrawn: '<b>Withdrawn</b>' })[cn.status] || '<b>' + e(String(cn.status || '').replace(/_/g, ' ')) + '</b>';
+            },
+            // Who has dealt with it, who has it now, what is left
+            _cnStepsHtml(cn, pays, rets) {
+                const S = [], d = x => x ? new Date(x).toLocaleDateString() : '', add = (n, done, who, at, now) => S.push({ n, done: !!done, who, at, now }), st = cn.status, ap = st === 'approved' || st === 'closed';
+                add('Submitted', true, cn.staffName, cn.submittedDate);
+                if (st === 'returned') add('Correction', false, cn.staffName, null, 'With ' + cn.staffName);
+                const byBo = this.data.roles[cn.staffName] === 'budgetOwner', past = ap || ['procurement'].includes(cn.currentApprover) || ['security_review', 'variance_review', 'variance_rejected'].includes(st), over = Number(cn.estimatedCost) > this._boLimit(cn);
+                const bo = cn.budgetOwnerApprovedBy || (!over && cn.approvedBy);
+                if (!byBo) add('Budget Owner', bo || past || cn.currentApprover === 'ed', bo, cn.budgetOwnerSignedAt || cn.boPreApprovedAt, 'Waiting for approval');
+                if (byBo || over || cn.edApprovedBy || cn.forwardedToED || cn.currentApprover === 'ed') add('ED', cn.edApprovedBy || past, cn.edApprovedBy, cn.edApprovedAt, 'Waiting for approval');
+                if (cn.travelRequired === 'yes') add('Security clearance', cn.securityStatus === 'cleared', cn.securityClearedBy, cn.securityClearedAt, 'Waiting for clearance');
+                if (cn.requiresProcurement === 'yes') add('Procurement', cn.grrNumber && (cn.procurementComplete || ap), cn.grrNumber, cn.procurementComplete, cn.poNumber ? 'PO raised, goods awaited' : 'With Procurement');
+                const P = (pays || []).filter(p => p.status !== 'rejected'), paid = P.filter(p => p.status === 'paid');
+                add('Payment', paid.length && paid.length === P.length, paid.length > 1 ? paid.length + ' payments' : '', paid.map(p => p.paidDate).sort().pop(), P.length ? 'With ' + (P.some(p => p.status === 'procurement_review') ? 'the Procurement Lead' : 'Finance') : 'Can now be requested');
+                const R = paid.map(p => (rets || []).find(r => r.paymentRef === p.refNumber && r.status !== 'rejected')), all = paid.length && R.every(r => r && r.status === 'approved');
+                add('Retirement', all, '', R.map(r => r && r.approvedDate).filter(Boolean).sort().pop(), R.some(r => r && r.status !== 'approved') ? 'With Finance' : 'Receipts not yet submitted');
+                const dead = { rejected: 'Rejected', cancelled: 'Cancelled', withdrawn: 'Withdrawn' }[st]; let cur = false;
+                const li = (c, n, t) => `<li class="${c}"><i></i><b>${escHtml(n)}</b>${t ? `<span>${escHtml(t)}</span>` : ''}</li>`;
+                if (dead) { const k = S.filter(x => x.done); return k.map(x => li('ok', x.n, [x.who, d(x.at)].filter(Boolean).join(', '))).join('') + li('bad', dead, [cn.rejectedBy, d(cn.rejectedDate)].filter(Boolean).join(', ')); }
+                return S.map(x => { if (x.done) return li('ok', x.n, [x.who, d(x.at)].filter(Boolean).join(', ')); if (cur || (st === 'closed')) return li('nxt', x.n, ''); cur = true; return li('now', x.n, x.now); }).join('');
+            },
+            _cnBudgetView(bb) {
+                const RE = /^\d+\.\s*(.+?):\s*₦([\d,.]+)\s*×\s*([\d,.]+)(?:\s*qty)?(?:\s*×\s*([\d,.]+)(?:\s*freq)?)?\s*=\s*₦([\d,.]+)/, num = v => parseFloat(String(v || '0').replace(/,/g, '')) || 0;
+                const L = String(bb).split('\n').filter(l => l.trim()); if (!L.some(l => RE.test(l))) return `<p class="user">${escHtml(bb)}</p>`;
+                let total = 0; const rows = L.map(l => { const m = l.match(RE); if (!m) { const z = l.match(/=\s*₦([\d,.]+)/); if (z) total += num(z[1]); return `<tr><td colspan="4">${escHtml(l)}</td><td class="r">${z ? '₦' + z[1] : ''}</td></tr>`; } total += num(m[5]);
+                    return `<tr><td>${escHtml(m[1])}<small>₦${m[2]} × ${m[3]}${num(m[4] || 1) !== 1 ? ' × ' + m[4] : ''}</small></td><td class="r wide">₦${m[2]}</td><td class="r wide">${m[3]}</td><td class="r wide">${m[4] || 1}</td><td class="r">₦${m[5]}</td></tr>`; }).join('');
+                return `<table class="cnv-bud keep"><tr><th>Item</th><th class="r wide">Unit cost</th><th class="r wide">Quantity</th><th class="r wide">Times</th><th class="r">Total</th></tr>${rows}<tr class="tot"><td>Total</td><td class="wide"></td><td class="wide"></td><td class="wide"></td><td class="r">₦${total.toLocaleString(undefined, { maximumFractionDigits: 2 })}</td></tr></table>`;
+            },
+            // The page's own headings and buttons without picture symbols; what people wrote is left alone
+            _plainWords(root) {
+                if (!root || !root.querySelectorAll) return;
+                const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), L = []; while (w.nextNode()) L.push(w.currentNode);
+                L.forEach(n => { if (n.parentElement && n.parentElement.closest('.user,input,textarea,.cnv-top')) return; const t = n.nodeValue.replace(/(?:[\u{1F000}-\u{1FAFF}\u2600-\u26FF\u2705\u270F\u270D\u274C\u2B06\u2B07\u21A9\u23F3\u2713\u2717]\uFE0F?\s?)+/gu, ''); if (t !== n.nodeValue) n.nodeValue = t; });
             },
             // ── "Move to the next" ──
             _markNext(key) { this._nextMode = { key: key, at: Date.now() }; },
@@ -5821,7 +5895,8 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
             async _openWithBanner(ref, text) {
                 document.querySelectorAll('.nav button').forEach(btn => btn.classList.remove('active'));
                 const nb = document.querySelector('.nav button[data-view="approvals"]'); if (nb) nb.classList.add('active');
-                await this.viewConceptNoteDetails(ref);
+                const opening = this.viewConceptNoteDetails(ref), seq = this._navSeq;
+                await opening; if (this._navSeq !== seq) return;
                 const content = document.getElementById('mainContent');
                 if (content && text) {
                     const d = document.createElement('div');
@@ -5845,6 +5920,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                      + '<button class="action-btn" onclick="app.procurementReferCN(\'' + cn.refNumber + '\')" style="border-color:#173D2B;color:#173D2B;margin-top:6px;">⬆ Refer to Budget Owner / ED</button>';
             },
             async procurementReturnCN(refNumber) {
+                const atPage = this._navSeq;
                 const cn = this.data.conceptNotes.find(c => c.refNumber === refNumber);
                 const reason = (await uiPrompt('Return to ' + (cn ? cn.staffName : 'the staff member') + ' for correction.\n\nWhat needs to be corrected? (shown to them)'));
                 if (reason === null) return; if (!reason.trim()) { alert('A reason is required.'); return; }
@@ -5853,9 +5929,10 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 await this._logAudit('concept_notes', refNumber, 'returned_by_procurement', `Returned to staff by ${this.currentUser}: ${reason.trim()}`);
                 if (cn) await this.createNotification(cn.staffName, `Procurement returned your concept note ${refNumber} for correction: "${reason.trim()}". Open your dashboard to edit and resubmit.`, 'warning', refNumber);
                 alert('Returned to the staff member for correction.');
-                await this._afterDecision('concept_notes', refNumber);
+                await this._afterDecision('concept_notes', refNumber, atPage);
             },
             async procurementReferCN(refNumber) {
+                const atPage = this._navSeq;
                 const cn = this.data.conceptNotes.find(c => c.refNumber === refNumber);
                 const reason = (await uiPrompt('Refer back to the Budget Owner / ED to decide.\n\nWhy? (shown to them)'));
                 if (reason === null) return; if (!reason.trim()) { alert('A reason is required.'); return; }
@@ -5866,7 +5943,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     await this.createNotification(n, `Procurement referred concept note ${refNumber}${cn ? ' (' + cn.staffName + ')' : ''} back to you: "${reason.trim()}". Approve again or reject.`, 'warning', refNumber);
                 if (cn) await this.createNotification(cn.staffName, `Procurement referred your concept note ${refNumber} back to the ${target === 'ed' ? 'ED' : 'Budget Owner'}: "${reason.trim()}".`, 'info', refNumber);
                 alert(`Referred to the ${target === 'ed' ? 'ED' : 'Budget Owner'}.`);
-                await this._afterDecision('concept_notes', refNumber);
+                await this._afterDecision('concept_notes', refNumber, atPage);
             },
             // Retirements Procurement owes: due 14 days after payment, escalated at 30.
             // Shown to Procurement, Budget Owner, ED and Finance (view procurement_retirements_due).
@@ -6039,16 +6116,18 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
             // Close a note that is no longer needed: keeps what was paid, releases the
             // rest of its budget. Rules in the database (fms_cn_close_timer.sql).
             async closeConceptNote(refNumber) {
+                const atPage = this._navSeq;
                 const reason = (await uiPrompt('Close ' + refNumber + '?\n\nWhatever was already paid stays; the unspent balance goes back to the project and no further payment can be made on it.\n\nReason (shown to the owner):'));
                 if (reason === null) return; if (!reason.trim()) { alert('A reason is required.'); return; }
                 const { error } = await supabaseClient.rpc('close_concept_note', { p_ref: refNumber, p_reason: reason.trim() });
                 if (error) { alert('Could not close it: ' + error.message); return; }
                 await this._logAudit('concept_notes', refNumber, 'closed', `Closed by ${this.currentUser}: ${reason.trim()}`);
                 alert('Concept note closed.');
-                await this._afterDecision('concept_notes', refNumber);
+                await this._afterDecision('concept_notes', refNumber, atPage);
             },
 
             async rejectConceptNote(refNumber) {
+                const atPage = this._navSeq;
                 if (this.getUserRole() === 'procurement') { alert('Procurement cannot reject a concept note. Use "Return to staff" or "Refer to Budget Owner / ED".'); return; }
                 const reason = (await uiPrompt('Please provide a reason for rejection:')); if (!reason) return;
                 const cn = this.data.conceptNotes.find(c => c.refNumber === refNumber);
@@ -6057,7 +6136,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     if (error) throw error;
                     await this._logAudit('concept_notes', refNumber, 'rejected', `Rejected by ${this.currentUser}. Staff: ${cn.staffName}. Amount: ₦${Number(cn.estimatedCost).toLocaleString()}. Reason: ${reason}`);
                     await this.createNotification(cn.staffName, `Your concept note ${refNumber} was rejected: "${reason}"`, 'danger', refNumber);
-                    alert('Concept note rejected.'); await this._afterDecision('concept_notes', refNumber);
+                    alert('Concept note rejected.'); await this._afterDecision('concept_notes', refNumber, atPage);
                 } catch (error) { console.error('Reject error:', error); alert('Error rejecting concept note: ' + error.message); }
             },
             
@@ -6119,7 +6198,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 if (!cn) return;
                 // Only Procurement enters quotes. Everyone else, and a PO already waiting for signatures, gets the read-only view.
                 if (this.getUserRole() !== 'procurement' || cn.currentApprover === 'committee') return this.viewQuotationAnalysis(refNumber);
-                const content = document.getElementById('mainContent');
+                const content = this._page();
                 await this._loadVendors();
                 // Everything entered before comes back: just now, or saved on the concept note
                 const back = this._poReturned(cn), was = back ? this._poSentVendors(cn) : [];
@@ -6777,7 +6856,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     }
                 }
                 if (back && cn.poNumber) { const was = this._poSentVendors(cn); if (was.length) { existingVendors = was; pf = was[0]; } }
-                const content = document.getElementById('mainContent');
+                const content = this._page();
 
                 content.innerHTML = `
                     <div class="header">
@@ -7157,7 +7236,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 if (!cn) return;
                 if (!cn.poNumber) { alert('No PO exists for this concept note yet. Please create the PO first.'); this.showPOCreationForm(refNumber); return; }
                 const bankOptions = NIGERIAN_BANKS.map(b => `<option value="${b}">${b}</option>`).join('');
-                const content = document.getElementById('mainContent');
+                const content = this._page();
 
                 let vendors = [];
                 try { if (cn.vendorsJson) vendors = JSON.parse(cn.vendorsJson); } catch(e) {}
@@ -7685,10 +7764,11 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 if (String(refNumber || '').startsWith('SA-')) return this.viewSalaryAdvance(refNumber);
                 if (String(refNumber || '').startsWith('SR-')) { this._storeTab = 'requests'; return this.showView('store'); }
                 const r = await this._viewConceptNoteDetailsInner(refNumber);
-                try { await this._ppCnBanner(refNumber); } catch (e) {}
+                try { await this._ppCnBanner(refNumber); this._plainWords(document.getElementById('ppCnBanner')); } catch (e) {}
                 return r;
             },
             async _viewConceptNoteDetailsInner(refNumber) {
+                const page = this._page();
                 // Always fetch fresh from DB — local cache may be stale (e.g. poNumber/grrNumber
                 // added by procurement after the current user's session loaded).
                 const { data: freshCN, error: cnErr } = await supabaseClient
@@ -7700,53 +7780,8 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 const cacheIdx = this.data.conceptNotes.findIndex(c => c.refNumber === refNumber);
                 if (cacheIdx !== -1) this.data.conceptNotes[cacheIdx] = cn;
                 else this.data.conceptNotes.push(cn);
-                const content = document.getElementById('mainContent');
-                content.innerHTML = `
-                    <div class="header"><h2>Concept Note Details</h2><p>Full information for ${cn.refNumber}</p></div>
-                    <div class="form-grid two-col">
-                        <div class="form-group"><label>Reference Number</label><input type="text" value="${cn.refNumber}" readonly></div>
-                        <div class="form-group"><label>Status</label><span class="status-badge status-${cn.status}">${cn.status}</span></div>
-                        <div class="form-group"><label>Staff Name</label><input type="text" value="${cn.staffName}" readonly></div>
-                        <div class="form-group"><label>Submitted Date</label><input type="text" value="${new Date(cn.submittedDate).toLocaleString()}" readonly></div>
-                        <div class="form-group"><label>Project Code</label><input type="text" value="${this._projLabel(cn)}" readonly></div>${this._splitOf(cn) ? `<div class="form-group full-width"><label>What Each Project Pays</label><div style="overflow-x:auto;">${this._splitTable(cn)}</div></div>${this._poProjectTable(cn)}` : ''}
-                        <div class="form-group"><label>Estimated Cost</label><input type="text" value="₦${cn.estimatedCost.toLocaleString()}" readonly></div>
-                        <div class="form-group full-width"><label>Activity Title</label><input type="text" value="${escHtml(cn.activityTitle)}" readonly></div>
-                        <div class="form-group full-width"><label>Objective</label><textarea rows="3" readonly>${escHtml(cn.objective)}</textarea></div>
-                        <div class="form-group full-width"><label>Description</label><textarea rows="4" readonly>${escHtml(cn.description)}</textarea></div>
-                        ${cn.budgetBreakdown ? '<div class="form-group full-width"><label>Budget Breakdown</label><div style="border:2px solid #C9DDD0;border-radius:10px;overflow-x:auto;"><div style="background:#173D2B;color:white;padding:10px 16px;font-size:12px;font-weight:700;letter-spacing:0.5px;text-transform:uppercase;">📋 Budget Breakdown</div>' + (function(bb){var lines=bb.split('\n').filter(function(l){return l.trim();});var LINE_RE=/^\d+\.\s*(.+?):\s*₦([\d,.]+)\s*×\s*([\d,.]+)(?:\s*qty)?(?:\s*×\s*([\d,.]+)(?:\s*freq)?)?\s*=\s*₦([\d,.]+)/;var num=function(v){return parseFloat(String(v||'0').replace(/,/g,''))||0;};var hasStructured=lines.some(function(l){return LINE_RE.test(l);});if(hasStructured){var rows=lines.map(function(line,i){var m=line.match(LINE_RE);if(!m)return '';return '<tr><td style="padding:8px 12px;border:1px solid #C9DDD0;color:#6B7280;font-weight:600;">'+(i+1)+'</td><td style="padding:8px 12px;border:1px solid #C9DDD0;">'+m[1]+'</td><td style="padding:8px 12px;border:1px solid #C9DDD0;text-align:right;">₦'+m[2]+'</td><td style="padding:8px 12px;border:1px solid #C9DDD0;text-align:right;">'+m[3]+'</td><td style="padding:8px 12px;border:1px solid #C9DDD0;text-align:right;">'+(m[4]||1)+'</td><td style="padding:8px 12px;border:1px solid #C9DDD0;text-align:right;font-weight:600;">₦'+m[5]+'</td></tr>';}).join('');var total=0;lines.forEach(function(l){var mm=l.match(LINE_RE);if(mm){total+=num(mm[5]);}else{var m2=l.match(/=\s*₦([\d,.]+)/);if(m2)total+=num(m2[1]);}});return '<table style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr style="background:#E3F0E8;"><th style="padding:10px 12px;text-align:left;color:#2E3B34;font-weight:700;border:1px solid #C9DDD0;">S/N</th><th style="padding:10px 12px;text-align:left;color:#2E3B34;font-weight:700;border:1px solid #C9DDD0;">Budget Line</th><th style="padding:10px 12px;text-align:right;color:#2E3B34;font-weight:700;border:1px solid #C9DDD0;">Unit (₦)</th><th style="padding:10px 12px;text-align:right;color:#2E3B34;font-weight:700;border:1px solid #C9DDD0;">Qty</th><th style="padding:10px 12px;text-align:right;color:#2E3B34;font-weight:700;border:1px solid #C9DDD0;">Freq</th><th style="padding:10px 12px;text-align:right;color:#2E3B34;font-weight:700;border:1px solid #C9DDD0;">Total (₦)</th></tr></thead><tbody>'+rows+'</tbody><tfoot><tr style="background:#E3F0E8;"><td colspan="5" style="padding:10px 12px;border:1px solid #C9DDD0;font-weight:700;color:#173D2B;">Total Estimated Cost</td><td style="padding:10px 12px;border:1px solid #C9DDD0;text-align:right;font-weight:700;color:#1F6F4A;font-size:15px;">₦'+total.toLocaleString(undefined,{maximumFractionDigits:2})+'</td></tr></tfoot></table>';}return '<div style="padding:16px 20px;background:#F3F8F5;font-size:13px;color:#2E3B34;white-space:pre-wrap;line-height:1.7;">'+bb+'</div>';})(cn.budgetBreakdown) + '</div></div>' : ''}
-                        ${this._cnBudgetNotes(cn)}
-                        <div class="form-group"><label>Requires Procurement?</label><input type="text" value="${cn.requiresProcurement === 'yes' ? 'Yes' : 'No'}" readonly></div>
-                        ${this._travelPanel(cn)}
-                        ${cn.procurementNotes ? `<div class="form-group full-width"><label>Procurement Notes</label><textarea rows="2" readonly>${escHtml(cn.procurementNotes)}</textarea></div>` : ''}
-                        ${cn.requiresProcurement === 'yes' ? `
-                        <div class="form-group full-width" style="background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:20px;">
-                            <label style="font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:var(--text-muted);margin-bottom:14px;display:block;">📁 Procurement Documents</label>
-                            <div style="display:flex;flex-wrap:wrap;gap:10px;">
-                                ${cn.poNumber ? `<button type="button" class="btn btn-secondary" onclick="app._previewPODraft('${cn.refNumber}')" style="border-color:#173D2B;color:#173D2B;">🛒 View / Print PO (${cn.poNumber})</button>` : ''}
-                                ${cn.poFileName ? `<button type="button" class="btn btn-secondary" onclick="app.downloadFile('${cn.poFileUrl}', '${cn.poFileName}')">📎 Download Uploaded PO</button>` : ''}
-                                ${cn.grrFileName ? `<button type="button" class="btn btn-secondary" onclick="app.downloadFile('${cn.grrFileUrl}', '${cn.grrFileName}')">📦 Download GRR</button>` : ''}
-                                ${cn.grrNumber && !cn.grrFileName ? `<button type="button" class="btn btn-secondary" onclick="app._previewGRRDraft('${cn.refNumber}')">📦 View GRR Draft</button>` : ''}
-                                ${cn.quotationAnalysisJson ? `<button type="button" class="btn btn-secondary" onclick="app.viewQuotationAnalysis('${cn.refNumber}')" style="border-color:#173D2B;color:#173D2B;">📊 View Quotation Analysis</button><button type="button" class="btn btn-secondary" onclick="app._downloadQuotationAnalysis('${cn.refNumber}')" style="border-color:#173D2B;color:#173D2B;">⬇ Download Quotation Analysis</button>` : ''}
-                            </div>
-                        </div>` : ''}
-                        ${this._poRoundsHtml(cn.refNumber)}
-                        <div id="cnLinkedDocs_${cn.refNumber}" style="display:none;"></div>
-                        ${cn.requiresProcurement === 'yes' && (cn.poNumber || cn.grrNumber) ? `
-                        <div id="cnSigningStatus_${cn.refNumber}" class="form-group full-width">
-                            <div style="background:#E3F0E8;border:1px solid #C9DDD0;border-radius:10px;padding:16px 20px;">
-                                <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#1F6F4A;margin-bottom:10px;">📋 Signing Progress — Loading…</div>
-                            </div>
-                        </div>` : ''}
-                        ${cn.budgetOwnerNote ? `<div class="form-group full-width"><label style="color: var(--success);">Approval Note</label><textarea rows="2" readonly style="border-color: var(--success);">${escHtml(cn.budgetOwnerNote)}</textarea></div>` : ''}
-                        ${this._cnChangesBox(cn)}
-                        ${this._cnDecisionPanel(cn)}
-                        ${this._cnOwnerEditPanel(cn)}
-                        <div class="btn-group full-width" style="flex-wrap:wrap;gap:8px;">
-                            ${(this.data.roles[this.currentUser] || 'staff') === 'staff'
-                                ? `<button class="btn btn-primary" onclick="app.goBack('dashboard')">← Back</button>`
-                                : `<button class="btn btn-primary" onclick="app.goBack('approvals')">← Back</button>`
-                            }
-                            ${(() => {
+                const content = page;
+                const actions = (() => {
                                 const myRole = this.data.roles[this.currentUser] || 'staff';
                                 const isRequester = this.currentUser === cn.staffName;
                                 const isProcurement = cn.requiresProcurement === 'yes';
@@ -7786,21 +7821,59 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                                 if (['budgetOwner','ed','procurement'].includes(myRole) && (cn.status === 'approved' || (cn.status === 'pending' && cn.currentApprover === 'procurement') || (myRole !== 'procurement' && cn.status === 'returned')))
                                     btns += `<button class="btn btn-secondary" onclick="app.closeConceptNote('${cn.refNumber}')" style="border-color:#6B7280;color:#2E3B34;">🔒 Close concept note</button>`;
                                 return btns;
-                            })()}
-                            <button class="btn btn-secondary" onclick="app.downloadConceptNoteFile('${cn.refNumber}')">⬇ Download Full Dossier</button>
-                        </div>
-                    </div>`;
+                            })();
+                const sec = (t, h) => h ? `<section><h3>${t}</h3>${h}</section>` : '', txt = v => v && String(v).trim() ? `<p class="user">${escHtml(String(v).trim())}</p>` : '';
+                const D = d => d ? new Date(d).toLocaleDateString('en-NG', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+                const proc = cn.requiresProcurement === 'yes', dec = this._cnDecisionPanel(cn);
+                const files = proc ? `${cn.poNumber ? `<button type="button" class="btn btn-secondary" onclick="app._previewPODraft('${cn.refNumber}')" style="border-color:#173D2B;color:#173D2B;">🛒 View / Print PO (${cn.poNumber})</button>` : ''}
+                                ${cn.poFileName ? `<button type="button" class="btn btn-secondary" onclick="app.downloadFile('${cn.poFileUrl}', '${cn.poFileName}')">📎 Download Uploaded PO</button>` : ''}
+                                ${cn.grrFileName ? `<button type="button" class="btn btn-secondary" onclick="app.downloadFile('${cn.grrFileUrl}', '${cn.grrFileName}')">📦 Download GRR</button>` : ''}
+                                ${cn.grrNumber && !cn.grrFileName ? `<button type="button" class="btn btn-secondary" onclick="app._previewGRRDraft('${cn.refNumber}')">📦 View GRR Draft</button>` : ''}
+                                ${cn.quotationAnalysisJson ? `<button type="button" class="btn btn-secondary" onclick="app.viewQuotationAnalysis('${cn.refNumber}')" style="border-color:#173D2B;color:#173D2B;">📊 View Quotation Analysis</button><button type="button" class="btn btn-secondary" onclick="app._downloadQuotationAnalysis('${cn.refNumber}')" style="border-color:#173D2B;color:#173D2B;">⬇ Download Quotation Analysis</button>` : ''}` : '';
+                const COST = { programme_activity: 'Programme activity', programme_support: 'Programme support', administration: 'Administration' };
+                const facts = [['Activity date', D(cn.implementation_date)], ['Cost type', COST[cn.costClassification] || cn.costClassification || ''], ['Procurement needed', proc ? 'Yes' : 'No'], ['Travel', cn.travelRequired === 'yes' ? 'Yes' : 'No'],
+                    ['PO cost', cn.actualProcurementCost && Number(cn.actualProcurementCost) !== Number(cn.estimatedCost) ? '₦' + Number(cn.actualProcurementCost).toLocaleString() : '']].filter(x => x[1]);
+                content.innerHTML = `<div class="cnv">
+                    ${(this._navStack || []).length ? '' : `<button type="button" class="sec-crumb" onclick="app.showView('${(this.data.roles[this.currentUser] || 'staff') === 'staff' ? 'dashboard' : 'approvals'}')">‹ Back</button>`}
+                    <div class="cnv-top header"><div><h2>${escHtml(cn.activityTitle)}</h2><p>${escHtml(cn.refNumber)} &nbsp;·&nbsp; ${escHtml(this._projLabel(cn) || '')} &nbsp;·&nbsp; Raised by ${escHtml(cn.staffName)}, ${new Date(cn.submittedDate).toLocaleDateString()}</p></div>
+                        <div class="cnv-amt"><b>₦${Number(cn.estimatedCost || 0).toLocaleString()}</b><span>Estimated cost</span></div></div>
+                    ${dec || `<div class="cnv-state">${this._cnStateLine(cn)}</div>`}
+                    ${this._cnOwnerEditPanel(cn)}
+                    <div class="cnv-two"><div class="cnv-main">
+                        ${this._cnChangesBox(cn)}
+                        ${sec('Objective', txt(cn.objective))}
+                        ${sec('What will happen', txt(cn.description))}
+                        ${sec('Budget', cn.budgetBreakdown ? this._cnBudgetView(cn.budgetBreakdown) : '')}
+                        ${this._cnBudgetNotes(cn)}
+                        ${this._splitOf(cn) ? sec('What each project pays', `<div style="overflow-x:auto;">${this._splitTable(cn)}</div>`) + this._poProjectTable(cn) : ''}
+                        ${sec('Approval note', txt(cn.budgetOwnerNote))}
+                        ${sec('Procurement notes', txt(cn.procurementNotes))}
+                        ${this._travelPanel(cn)}
+                        ${this._poRoundsHtml(cn.refNumber)}
+                        ${cn.requiresProcurement === 'yes' && (cn.poNumber || cn.grrNumber) ? `
+                        <div id="cnSigningStatus_${cn.refNumber}" class="form-group full-width">
+                            <div style="background:#E3F0E8;border:1px solid #C9DDD0;border-radius:10px;padding:16px 20px;">
+                                <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;color:#1F6F4A;margin-bottom:10px;">📋 Signing Progress — Loading…</div>
+                            </div>
+                        </div>` : ''}
+                        <section class="cnv-docs"><h3>Documents</h3>${files}
+                            <button type="button" class="btn btn-secondary" onclick="app.downloadConceptNoteFile('${cn.refNumber}')">Download full dossier</button></section>
+                        <div id="cnLinkedDocs_${cn.refNumber}" style="display:none;"></div>
+                        ${actions ? `<section class="cnv-more"><h3>Other actions</h3><div>${actions}</div></section>` : ''}
+                    </div><aside class="cnv-side"><dl>${facts.map(([k, v]) => `<dt>${k}</dt><dd>${escHtml(v)}</dd>`).join('')}</dl><h3>Progress</h3><ol id="cnSteps_${cn.refNumber}">${this._cnStepsHtml(cn, (this.data.payments || []).filter(p => p.conceptNoteRef === cn.refNumber), this.data.retirements || [])}</ol></aside></div></div>`;
+                this._plainWords(content.firstElementChild);
 
                 // Load linked retirement documents asynchronously after render
                 (async () => {
                     try {
-                        const payResp = await supabaseClient.from('payments').select('refNumber').eq('conceptNoteRef', cn.refNumber);
+                        const payResp = await supabaseClient.from('payments').select('refNumber,status,paidDate,requestDate').eq('conceptNoteRef', cn.refNumber);
                         const payRefs = (payResp.data || []).map(p => p.refNumber);
                         if (!payRefs.length) return;
                         const retResp = await supabaseClient.from('retirements')
                             .select('*')
                             .in('paymentRef', payRefs);
                         const rets = retResp.data || [];
+                        const stp = document.getElementById('cnSteps_' + cn.refNumber); if (stp && !payResp.error && !retResp.error) stp.innerHTML = this._cnStepsHtml(cn, payResp.data, rets);
                         const el = document.getElementById('cnLinkedDocs_' + cn.refNumber);
                         if (!el || !rets.some(r => r.receiptFileUrl || r.invoiceFileUrl || r.activityReportFileUrl)) return;
                         el.style.display = 'block';
@@ -7813,6 +7886,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                                        (r.invoiceFileUrl ? '<button type="button" class="btn btn-secondary" onclick="app.downloadFile(\'' + r.invoiceFileUrl + '\',\'' + (r.invoiceFileName || 'invoice') + '\')">🧾 Invoice (' + r.refNumber + ')</button> ' : '');
                             }).join('') +
                             '</div></div>';
+                    this._plainWords(el);
                     } catch(e) { console.warn('Could not load retirement docs:', e); }
                 })();
 
@@ -7848,9 +7922,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                         ];
                         const renderStep = (step, sigList) => {
                             const sig = sigList.find(s => s.pageContext === step.ctx || (Array.isArray(step.alt) ? step.alt.includes(s.pageContext) : s.pageContext === step.alt));
-                            return sig
-                                ? `<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #E3F0E8;"><span style="color:#1F6F4A;font-size:16px;">&#x2705;</span><div><div style="font-size:13px;font-weight:600;color:#173D2B;">${step.label}</div><div style="font-size:11px;color:#6B7280;">${sig.signerName} &middot; ${new Date(sig.signedAt).toLocaleDateString('en-NG',{day:'numeric',month:'short',year:'numeric'})}</div></div></div>`
-                                : `<div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid #E3F0E8;"><span style="color:#E1E9E4;font-size:16px;">&#x25EF;</span><div style="font-size:13px;color:#9CA3AF;">${step.label} <em style="font-size:11px;">(pending)</em></div></div>`;
+                            return `<li class="${sig ? 'ok' : 'nxt'}"><i></i><b>${step.label}</b>${sig ? `<span>${escHtml(sig.signerName || '')}, ${new Date(sig.signedAt).toLocaleDateString()}</span>` : '<span>Not yet</span>'}</li>`;
                         };
                         const poSigs  = allSigs.filter(s => s.docType === 'purchase_order' || ['procurement_po','staff_po','budget_owner_po'].includes(s.pageContext));
                         const grrSigs = allSigs.filter(s => s.docType === 'grr' || ['procurement_received','staff_grr_verify','vendor_on_device','vendor_remote','vendor_po_online'].includes(s.pageContext));
@@ -7867,7 +7939,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                                       + ((this.getUserRole() === 'ed' || r.link.linked_by === this.currentUser) ? ' · <a href="#" onclick="event.preventDefault();app.unlinkGrrSignature(\'' + cn.refNumber + '\',\'' + r.link.signature_id + '\')" style="color:#B42318;">remove link</a>' : '') + '</div>' : '')).join('')
                                 + this._grrUnlinkedHtml(cn, st);
                         })() : renderStep(s, grrSigs)).join('')}</div></div></div>`;
-                        statusEl.insertAdjacentHTML('beforeend', this._onlineReceiptsHtml(cn));
+                        statusEl.insertAdjacentHTML('beforeend', this._onlineReceiptsHtml(cn)); this._plainWords(statusEl);
                     } catch(e) { if (statusEl) statusEl.innerHTML = ''; console.warn('Signing status load error:', e); }
                 })();
             },
@@ -7884,6 +7956,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
             },
 
             async rejectPayment(refNumber) {
+                const atPage = this._navSeq;
                 const reason = (await uiPrompt('Please provide a reason for rejection:')); if (!reason) return;
                 const payment = this.data.payments.find(p => p.refNumber === refNumber);
                 try {
@@ -7927,12 +8000,13 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                         alert('Payment rejected.');
                     }
 
-                    await this._afterDecision('payments', refNumber);
+                    await this._afterDecision('payments', refNumber, atPage);
                 } catch (error) { console.error('Reject error:', error); alert('Error rejecting payment: ' + error.message); }
             },
             
        async approveRetirement(refNumber) { return this.advanceRetirementStage(refNumber); },
             async rejectRetirement(refNumber) {
+                const atPage = this._navSeq;
                 const retirement = this.data.retirements.find(r => r.refNumber === refNumber);
                 const reason = (await uiPrompt('Please provide a reason for rejection:')); if (!reason) return;
                 try {
@@ -7943,7 +8017,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     await this._logAudit('retirements', refNumber, 'retirement_rejected', `Rejected by ${this.currentUser}. Staff: ${retirement?.staffName||'N/A'}. Amount spent: ₦${Number(retirement?.actualSpent||0).toLocaleString()}. Reason: ${reason}. Payment ref: ${retirement?.paymentRef||'N/A'}.`);
                     // Notify the staff member
                     if (retirement) await this.createNotification(retirement.staffName, `Your retirement ${refNumber} was rejected: "${reason}". Please resubmit with corrections.`, 'danger', retirement.paymentRef || refNumber);
-                    alert('Retirement rejected.'); await this._afterDecision('retirements', refNumber);
+                    alert('Retirement rejected.'); await this._afterDecision('retirements', refNumber, atPage);
                 } catch (error) { console.error('Reject error:', error); alert('Error rejecting retirement: ' + error.message); }
             },
             
@@ -7965,16 +8039,21 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 // Project filter — '' means all projects
                 const selProj = this._rptProject || '';
                 const inProj = code => !selProj || code === selProj;
-                const scopedProjects = this.data.projects.filter(p => inProj(p.code));
+                const thisYear = String(new Date().getFullYear()), Y = this._rptYear === undefined ? thisYear : this._rptYear;   // '' = all years
+                const years = [...new Set([thisYear, Y, ...this._allProjects().flatMap(p => [p.startDate, p.endDate]).concat(allPayments.map(p => p.paidDate)).map(d => String(d || '').slice(0, 4))])].filter(y => /^20\d\d$/.test(y)).sort().reverse();
+                const yearProjects = this._allProjects().filter(p => this._projInYear(p, Y));
+                const scopedProjects = yearProjects.filter(p => inProj(p.code));
                 const scopedPayments = allPayments.filter(p => !selProj || this._onProject(p, selProj));
-                const selProjObj = this.data.projects.find(p => p.code === selProj);
+                const inYear = p => !Y || String(p.paidDate || p.requestDate || '').slice(0, 4) === Y;
+                const selProjObj = this._allProjects().find(p => p.code === selProj);
 
                 const paidPayments = scopedPayments.filter(p => p.status === 'paid');
-                const totalSpent = paidPayments.reduce((s,p) => s + (selProj ? this._partOf(p, selProj, p.amount) : Number(p.amount || 0)), 0);
+                const yearPaid = paidPayments.filter(inYear), totalSpent = yearPaid.reduce((s,p) => s + (selProj ? this._partOf(p, selProj, p.amount) : Number(p.amount || 0)), 0);
                 const totalBudget = scopedProjects.reduce((s,p) => s+p.budget, 0);
 
                 const projectStats = scopedProjects.map(project => {
-                    const spent = paidPayments.reduce((s,p) => s + this._partOf(p, project.code, p.amount), 0);
+                    const before = Number(project.spent_before || 0), spent = before + paidPayments.reduce((s,p) => s + this._partOf(p, project.code, p.amount), 0);
+                    const spentYear = yearPaid.reduce((s,p) => s + this._partOf(p, project.code, p.amount), 0);
                     const committed = allPayments.filter(p => ['procurement_review', 'pending'].includes(p.status)).reduce((s,p) => s + this._partOf(p, project.code, p.amount), 0);
                     const remaining = project.budget - spent;
                     const available = project.budget - spent - committed;
@@ -7996,34 +8075,37 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                         periodNote = daysLeft < 0 ? 'Ended ' + Math.abs(daysLeft) + 'd ago'
                                    : daysLeft + ' days left';
                     }
-                    return { ...project, spent, committed, remaining, available, percentUsed, percentCommitted, elapsedPct, variance, periodNote };
+                    return { ...project, spent, spentYear, committed, remaining, available, percentUsed, percentCommitted, elapsedPct, variance, periodNote };
                 });
                 const _n = (n => '₦' + Math.round(Number(n || 0)).toLocaleString());
-                const totCommitted = projectStats.reduce((s, p) => s + p.committed, 0);
+                const totCommitted = projectStats.reduce((s, p) => s + p.committed, 0), totToDate = projectStats.reduce((s, p) => s + p.spent, 0), left = projectStats.filter(p => p.active !== false).reduce((s, p) => s + p.available, 0);
                 const rtab = this._rptTab || 'budget';
                 const T = (k, l) => `<button type="button" data-rt="${k}" class="${rtab === k ? 'on' : ''}" onclick="app._rptShowTab('${k}')">${l}</button>`;
                 content.innerHTML = `
                     <div class="header"><h2>Reports & Budget</h2><p>Project budget status first; payments, categories and downloads in the tabs</p></div>
                     <div style="background:#F6F9F7;border:1px solid #E1E9E4;border-radius:10px;padding:16px 20px;margin-bottom:16px;display:flex;gap:12px;align-items:flex-end;flex-wrap:wrap;">
+                        <div><label for="rptYear" style="font-size:11px;font-weight:700;color:#173D2B;text-transform:uppercase;letter-spacing:.4px;display:block;margin-bottom:6px;">Year</label>
+                            <select id="rptYear" onchange="app._setReportYear(this.value)" style="padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:#fff;min-width:110px;">
+                                ${years.map(y => `<option ${y === Y ? 'selected' : ''}>${y}</option>`).join('')}<option value="" ${!Y ? 'selected' : ''}>All years</option></select></div>
                         <div><label for="rptProject" style="font-size:11px;font-weight:700;color:#173D2B;text-transform:uppercase;letter-spacing:.4px;display:block;margin-bottom:6px;">Project</label>
                             <select id="rptProject" onchange="app._setReportProject(this.value)" style="padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;background:#fff;min-width:260px;">
                                 <option value="">All projects</option>
-                                ${this.data.projects.map(p => `<option value="${escHtml(p.code)}" ${p.code === selProj ? 'selected' : ''}>${escHtml(p.code)} — ${escHtml(p.name)}</option>`).join('')}
+                                ${yearProjects.map(p => `<option value="${escHtml(p.code)}" ${p.code === selProj ? 'selected' : ''}>${escHtml(p.code)} — ${escHtml(p.name)}${p.active ? '' : ' (closed)'}</option>`).join('')}
                             </select></div>
-                        <p style="font-size:11px;color:var(--text-muted);margin:0 0 4px;font-style:italic;">Filters the figures and tables on this page. Downloads still cover all projects.</p>
+                        <p style="font-size:11px;color:var(--text-muted);margin:0 0 4px;font-style:italic;">Filters the figures and tables on this page. Downloads cover all projects, open and closed.</p>
                     </div>
                     <div class="so-tabs" id="rptTabs">${T('budget', 'Budget status')}${T('categories', 'Expense categories')}${T('payments', 'Payments and retirements')}${T('downloads', 'Downloads')}</div>
                     <div data-rpane="budget">
                         <div class="rpt-cards">
-                            <div class="rpt-card"><span>Total budget</span><b>${_n(totalBudget)}</b><small>${selProj ? escHtml(selProj + (selProjObj ? ' — ' + selProjObj.name : '')) : 'All projects'}</small></div>
-                            <div class="rpt-card"><span>Spent (paid)</span><b>${_n(totalSpent)}</b><small>${paidPayments.length} payments</small></div>
+                            <div class="rpt-card"><span>Total budget</span><b>${_n(totalBudget)}</b><small>${selProj ? escHtml(selProj + (selProjObj ? ' — ' + selProjObj.name : '')) : scopedProjects.length + ' project' + (scopedProjects.length === 1 ? '' : 's') + (Y ? ' in ' + Y : '')}</small></div>
+                            <div class="rpt-card"><span>Spent ${Y ? 'in ' + Y : '(paid)'}</span><b>${_n(totalSpent)}</b><small>${yearPaid.length} payments${Y ? ' · ' + _n(totToDate) + ' to date' : ''}</small></div>
                             <div class="rpt-card"><span>Committed (pending)</span><b>${_n(totCommitted)}</b><small>Requested, not yet paid</small></div>
-                            <div class="rpt-card"><span>Available</span><b style="color:${totalBudget - totalSpent - totCommitted < 0 ? '#B42318' : 'inherit'};">${_n(totalBudget - totalSpent - totCommitted)}</b><small>Budget less spent and committed</small></div>
+                            <div class="rpt-card"><span>Available</span><b style="color:${left < 0 ? '#B42318' : 'inherit'};">${_n(left)}</b><small>On open projects, after all spending to date</small></div>
                         </div>
                         <h3 style="margin:22px 0 12px;font-family:'Plus Jakarta Sans', sans-serif;">Project budget status</h3>
                     <div class="table-container"><table><thead><tr>
-                        <th>Project Code</th><th>Project Name</th><th class="num">Total Budget</th>
-                        <th class="num">Spent (Paid)</th><th class="num">Committed (Pending)</th><th class="num">Available</th>
+                        <th>Project</th><th class="num">Total Budget</th>
+                        ${Y ? `<th class="num">Spent in ${Y}</th>` : ''}<th class="num">Spent to date</th><th class="num">Committed (Pending)</th><th class="num">Available</th>
                         <th>Spend vs Time</th><th>Variance</th>
                     </tr></thead><tbody data-nopg="1">
                     ${projectStats.map(p => {
@@ -8037,13 +8119,13 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                             :           { c:'#B42318', t:'+'+v.toFixed(0)+' pts', l:'burning fast' };
                         const fillTone = v === null ? '' : (v < -25 || v > 25) ? 'danger' : (v < -10 || v > 10) ? 'warning' : '';
                         return `<tr>
-                        <td>${projChip(p.code)}</td>
-                        <td>${p.name}</td>
+                        <td>${projChip(p.code)}<div style="margin-top:4px;">${escHtml(p.name)}</div>${this._projState(p)[0] === 'Open' ? '' : `<div style="margin-top:4px;">${this._projChipState(p)}</div>`}</td>
                         <td class="num">₦${p.budget.toLocaleString()}</td>
-                        <td class="num" style="font-weight:${p.spent>0?'700':'400'};">₦${p.spent.toLocaleString()}</td>
+                        ${Y ? `<td class="num">₦${p.spentYear.toLocaleString()}</td>` : ''}
+                        <td class="num" style="font-weight:${p.spent>0?'700':'400'};">₦${p.spent.toLocaleString()}${p.spent_before ? `<div style="font-size:12px;font-weight:400;color:var(--text-muted);">₦${p.spent_before.toLocaleString()} before the FMS</div>` : ''}</td>
                         <td class="num" style="color:${p.committed>0?'#8A4B08':'inherit'};">₦${p.committed.toLocaleString()}</td>
-                        <td class="num" style="color:${p.available<0?'#B42318':'inherit'};font-weight:700;">₦${p.available.toLocaleString()}</td>
-                        <td style="min-width:190px;">
+                        <td class="num" style="color:${p.available<0?'#B42318':p.active===false?'#4B5A52':'inherit'};font-weight:${p.active===false?'400':'700'};">₦${p.available.toLocaleString()}${p.active===false?'<div style="font-size:12px;">unspent at close</div>':''}</td>
+                        <td style="min-width:150px;">
                             <div style="position:relative;">
                                 <div class="budget-bar" style="margin:0;">
                                     <div class="budget-fill ${fillTone}" style="width:${p.percentUsed}%"></div>
@@ -8058,11 +8140,12 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     </tr>`; }).join('')}
                     </tbody></table></div>
                     <p style="font-size:11px;color:var(--text-muted);margin-top:8px;">The vertical marker shows how far through the grant period each project is. Variance is spend minus elapsed time — negative means underspending, which is the usual donor risk.</p>
+                    <div id="projBefore"></div><div id="projMoney"></div>
 
                     </div>
                     <div data-rpane="categories">
                     <h3 style="margin-top:0;margin-bottom:6px;font-family:'Plus Jakarta Sans', sans-serif;">Expense Categories${selProj ? ' — ' + escHtml(selProj) : ''}</h3>
-                    <p style="font-size:13px;color:var(--text-muted);margin-bottom:16px;">Concept note budget lines grouped by type, against what has been retired or received through procurement</p>
+                    <p style="font-size:13px;color:var(--text-muted);margin-bottom:16px;">${Y ? 'Concept notes raised in ' + Y : 'All concept notes'}: budget lines grouped by type, against what has been retired or received through procurement</p>
                     <div id="rptCategories"><p style="font-size:13px;color:var(--text-muted);">Loading expense categories…</p></div>
 
                     </div>
@@ -8086,14 +8169,14 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
 
                         </div>
                     <h3 style="margin-top:0;margin-bottom:6px;font-family:'Plus Jakarta Sans', sans-serif;">Payment & Retirement Status</h3>
-                    <p style="font-size:13px;color:var(--text-muted);margin-bottom:16px;">All payments with their linked retirement status</p>
+                    <p style="font-size:13px;color:var(--text-muted);margin-bottom:16px;">Payments ${Y ? 'in ' + Y : 'in all years'} with their linked retirement status</p>
                     <div class="table-container"><table><thead><tr>
                         <th>Payment Ref</th><th>Staff</th><th>Project</th><th>Amount</th>
                         <th>Payment Status</th><th>Paid Date</th>
                         <th>Retirement Ref</th><th>Retirement Status</th><th>Retired Date</th>
                         <th>Variance</th>
                     </tr></thead><tbody>
-                    ${scopedPayments.map(p => {
+                    ${scopedPayments.filter(inYear).map(p => {
                         const ret = allRetirements.find(r => r.paymentRef === p.refNumber);
                         const payBadge = p.status === 'paid' ? 'status-approved' : p.status === 'rejected' ? 'status-rejected' : 'status-pending';
                         const retBadge = !ret ? '' : ret.status === 'approved' ? 'status-approved' : ret.status === 'rejected' ? 'status-rejected' : 'status-pending';
@@ -8131,6 +8214,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                                 <button type="button" class="action-btn" onclick="app._setReportRange('month')" style="font-size:12px;">This month</button>
                                 <button type="button" class="action-btn" onclick="app._setReportRange('quarter')" style="font-size:12px;">This quarter</button>
                                 <button type="button" class="action-btn" onclick="app._setReportRange('year')" style="font-size:12px;">This year</button>
+                                <button type="button" class="action-btn" onclick="app._setReportRange('last')" style="font-size:12px;">Last year</button>
                                 <button type="button" class="action-btn" onclick="app._setReportRange('clear')" style="font-size:12px;">All time</button>
                             </div>
                         </div>
@@ -8143,7 +8227,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                         <button class="btn btn-secondary" style="border-color:#173D2B;color:#173D2B;" onclick="app.exportPaymentSchedule()">💳 Payment Schedule (Authorised)</button>` : ''}
                     </div>
                     </div>`;
-                this._rptShowTab(rtab);
+                this._rptShowTab(rtab); this._projBeforeDraw(); this._projMoneyDraw();
                 this._renderExpenseCategories(selProj).catch(e => {
                     const el = document.getElementById('rptCategories');
                     if (el) el.innerHTML = '<p style="color:#B42318;font-size:13px;">Could not load expense categories: ' + escHtml(e.message || e) + '</p>';
@@ -8163,6 +8247,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 keep.forEach(([id, v]) => { const el = document.getElementById(id); if (el && v != null) el.value = v; });
             },
 
+            _setReportYear(y) { this._rptYear = y; const p = this._allProjects().find(x => x.code === this._rptProject); if (p && !this._projInYear(p, y)) this._rptProject = ''; this._setReportProject(this._rptProject); },
             _setReportClass(v) {
                 this._rptClass = v || '';
                 this._renderExpenseCategories(this._rptProject || '').catch(e => console.error(e));
@@ -8218,13 +8303,35 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 return [];
             },
 
+            // Open projects are what people can charge to; closed ones stay for reports, names and past years
+            _setProjects(rows) {
+                this.data.allProjects = rows.map(p => ({ id: p.id, code: p.code, name: p.name, budget: Number(p.budget || 0), donor: p.donor || '', startDate: p.startDate || '', endDate: p.endDate || '',
+                    budgetLimit_bo: Number(p.budgetLimit_bo || 1000000), active: p.active !== false, closed_at: p.closed_at || null, closed_by: p.closed_by || '', close_note: p.close_note || '', own_funds: !!p.own_funds, spent_before: Number(p.spent_before || 0) }));
+                this._hasOwnFunds = rows.some(p => 'own_funds' in p);
+                this.data.projects = this.data.allProjects.filter(p => p.active);
+            },
+            _allProjects() { return this.data.allProjects || this.data.projects || []; },
+            async _reloadProjects() { const { data, error } = await supabaseClient.from('projects').select('*').order('code'); if (!error && data && data.length) this._setProjects(data); },
+            // Does the project belong to this year? By its dates, or because money was spent on it that year.
+            // One that ended earlier but was never closed still shows this year, so somebody closes it.
+            _projInYear(p, y) {
+                if (!y) return true; const a = String(p.startDate || '').slice(0, 4), b = String(p.endDate || '').slice(0, 4), shut = p.closed_at ? String(new Date(p.closed_at).getFullYear()) : '', now = String(new Date().getFullYear());
+                if ((a || b) && (!a || a <= y) && (!b || b >= y) && !(shut && shut < y)) return true;
+                if (p.active && y === now && (!a || a <= y)) return true;
+                return (this.data.payments || []).some(x => x.status === 'paid' && String(x.paidDate || '').slice(0, 4) === y && this._onProject(x, p.code));
+            },
+            _projState(p) {
+                const d = x => new Date(x).toLocaleDateString(), over = p.endDate && String(p.endDate).slice(0, 10) < new Date().toISOString().slice(0, 10);
+                return !p.active ? ['Closed' + (p.closed_at ? ' ' + d(p.closed_at) : ''), 'grey'] : over ? ['Ended ' + d(p.endDate) + ', not closed', 'amber'] : ['Open', 'green'];
+            },
+            _projChipState(p) { const [t, c] = this._projState(p), k = { grey: '#EFF4F1;color:#4B5A52', amber: '#FFF1D6;color:#8A4B08', green: '#DCEFE3;color:#1F6F4A' }[c]; return `<span style="background:${k};padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap;">${escHtml(t)}</span>`; },
             async _renderExpenseCategories(selProj) {
                 const el = document.getElementById('rptCategories');
                 if (!el) return;
                 // Fetched fresh and without signature images: the local cache only
                 // holds concept notes this user is involved in.
                 let cnQ = supabaseClient.from('concept_notes')
-                    .select('refNumber,projectCode,projectSplit,itemSplit,status,estimatedCost,costClassification,budgetBreakdown,budgetbreakdown,vendorsJson,receivedJson,approvedBy,budgetOwnerApprovedBy,edApprovedBy')
+                    .select('refNumber,submittedDate,projectCode,projectSplit,itemSplit,status,estimatedCost,costClassification,budgetBreakdown,budgetbreakdown,vendorsJson,receivedJson,approvedBy,budgetOwnerApprovedBy,edApprovedBy')
                     .limit(5000);
                 if (selProj) cnQ = cnQ.or(`projectCode.eq.${selProj},projectSplit.cs.[{"project_code":"${selProj}"}]`);
                 const [cnRes, payRes, retRes] = await Promise.all([
@@ -8237,7 +8344,8 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 if (retRes.error) throw new Error('retirements: ' + retRes.error.message);
                 if (document.getElementById('rptCategories') !== el) return; // page changed meanwhile
 
-                const cns = (cnRes.data || []).filter(c => !selProj || this._onProject(c, selProj));
+                const yr = this._rptYear === undefined ? String(new Date().getFullYear()) : this._rptYear;
+                const cns = (cnRes.data || []).filter(c => (!selProj || this._onProject(c, selProj)) && (!yr || String(c.submittedDate || '').slice(0, 4) === yr));
                 // a shared note counts only this project's part when one project is chosen
                 const part = (x, v) => selProj ? this._partOf(x, selProj, v) : (Number(v) || 0);
                 const cnMap = new Map(cns.map(c => [c.refNumber, c]));
@@ -8523,9 +8631,9 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 const qRets = allRet.filter(r => r.status==='approved' && r.approvedDate && new Date(r.approvedDate) >= qtrStart);
                 const unretired = allPay.filter(p => p.status==='paid' && !allRet.find(r=>r.paymentRef===p.refNumber));
 
-                const byProject = this.data.projects.map(proj => {
+                const byProject = this._allProjects().filter(p => this._projInYear(p, String(now.getFullYear()))).map(proj => {
                     const paid = qPaid.reduce((s,p)=>s+this._partOf(p, proj.code, p.amount),0);
-                    const allTimePaid = allPay.filter(p=>p.status==='paid').reduce((s,p)=>s+this._partOf(p, proj.code, p.amount),0);
+                    const allTimePaid = Number(proj.spent_before || 0) + allPay.filter(p=>p.status==='paid').reduce((s,p)=>s+this._partOf(p, proj.code, p.amount),0);
                     return { ...proj, qPaid: paid, allTimePaid, remaining: proj.budget - allTimePaid };
                 }).filter(p => p.qPaid > 0 || p.allTimePaid > 0);
 
@@ -8618,6 +8726,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
              const iso = d => d.toISOString().slice(0,10);
              const now = new Date();
              if (kind === 'clear') { f.value = ''; t.value = ''; return; }
+             if (kind === 'last') { const y = now.getFullYear() - 1; f.value = y + '-01-01'; t.value = y + '-12-31'; return; }
              let start;
              if (kind === 'month')   start = new Date(now.getFullYear(), now.getMonth(), 1);
              if (kind === 'quarter') start = new Date(now.getFullYear(), Math.floor(now.getMonth()/3)*3, 1);
@@ -10573,7 +10682,7 @@ ${ppSection}
                 }
             },
             async viewProcPlan(ref) {
-                const content = document.getElementById('mainContent');
+                const content = this._page();
                 document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('active', b.dataset.view === 'procPlans'));
                 content.innerHTML = '<div class="header"><h2>📋 Procurement plan</h2><p>Loading…</p></div><div class="rp-skel" role="status" aria-label="Loading"><i></i><i></i><i></i><i></i><i></i></div>';
                 const { data: p } = await supabaseClient.from('procurement_plans').select('*').eq('ref', ref).single();
@@ -10970,6 +11079,7 @@ ${ppSection}
                 this._rgStage = stage;
             },
             async _signRetirementGroup() {
+                const atPage = this._navSeq;
                 const refs = [...document.querySelectorAll('.rgPick:checked')].map(c => c.value), stage = this._rgStage;
                 if (!refs.length) { alert('Tick at least one.'); return; }
                 const list = this.data.retirements.filter(r => refs.includes(r.refNumber)), total = list.reduce((s, r) => s + Number(r.actualSpent || 0), 0);
@@ -10990,7 +11100,7 @@ ${ppSection}
                     if (final) await this.createNotification(done[0].staffName, `Your ${done.length} retirement${done.length > 1 ? 's' : ''} (${this._money(done.reduce((s, r) => s + Number(r.actualSpent || 0), 0))}) ${done.length > 1 ? 'have' : 'has'} been approved by Finance.`, 'success', done[0].paymentRef);
                     else for (const off of this._financeOfficersForStage('authorizer')) await this.createNotification(off, `${done.length} retirements submitted together have been reviewed and are awaiting your final approval.`, 'info', done[0].paymentRef);
                     alert(`${done.length} retirement${done.length > 1 ? 's' : ''} ${final ? 'approved' : 'reviewed'}.${done.length < refs.length ? ' ' + (refs.length - done.length) + ' had already moved on.' : ''}`);
-                    await this._afterDecision('retirements', refs);
+                    await this._afterDecision('retirements', refs, atPage);
                 } catch (e) { alert('Error processing: ' + (e.message || e)); }
             },
             // ───────────── Dossier: fuller note, and the plan as an annex ─────────────
@@ -11231,7 +11341,7 @@ ${ppSection}
                 } catch (e) { alert('Could not send the request: ' + (e.message || e)); }
             },
             async viewFleetRequest(ref) {
-                const content = document.getElementById('mainContent');
+                const content = this._page();
                 document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('active', b.dataset.view === 'fleet'));
                 const F = this._fleet && this._fleet.vehicles.length ? this._fleet : await this._loadFleet();
                 const { data: r } = await supabaseClient.from('fleet_requests').select('*').eq('ref', ref).single();
@@ -11370,7 +11480,7 @@ ${ppSection}
                     const { error } = await supabaseClient.rpc('add_missing_signature', { p_ref: ref, p_ctx: ctx });
                     if (error) throw error;
                     await this._logAudit(ref.startsWith('VR-') ? 'fleet_requests' : 'store_requests', ref, 'signature_added', ctx);
-                    if (ref.startsWith('VR-')) await this.viewFleetRequest(ref); else await this.renderStore(document.getElementById('mainContent'), 'requests');
+                    if (ref.startsWith('VR-')) await this.viewFleetRequest(ref); else await this.renderStore(this._movedAway() ? this._page(-1) : document.getElementById('mainContent'), 'requests');
                 } catch (e) { alert('Could not add the signature: ' + (e.message || e)); }
             },
             async clearVehicleTrip(ref, decision) {
@@ -11468,7 +11578,7 @@ ${ppSection}
                     const { error } = await supabaseClient.rpc('explain_fleet_gap', { p_id: id, p_explanation: why, p_project: proj.trim().toUpperCase(), p_amount: amt });
                     if (error) throw error;
                     await this._logAudit('fleet_gaps', String(id), 'gap_explained', why);
-                    await this.renderFleet(document.getElementById('mainContent'), 'gaps');
+                    await this.renderFleet(this._movedAway() ? this._page(-1) : document.getElementById('mainContent'), 'gaps');
                 } catch (e) { alert('Could not save: ' + (e.message || e)); }
             },
             async decideFleetGap(id, decision) {
@@ -11479,14 +11589,14 @@ ${ppSection}
                     const { error } = await supabaseClient.rpc('decide_fleet_gap', { p_id: id, p_decision: decision, p_note: note });
                     if (error) throw error;
                     await this._logAudit('fleet_gaps', String(id), 'gap_' + decision, note);
-                    await this.renderFleet(document.getElementById('mainContent'), 'gaps');
+                    await this.renderFleet(this._movedAway() ? this._page(-1) : document.getElementById('mainContent'), 'gaps');
                 } catch (e) { alert('Could not save: ' + (e.message || e)); }
             },
             async saveFleetAccount() {
                 try {
                     const { error } = await supabaseClient.rpc('save_fleet_account', { p_name: this._fVal('faName'), p_bank: this._fVal('faBank'), p_number: this._fVal('faNum') });
                     if (error) throw error;
-                    alert('Saved.'); await this.renderFleet(document.getElementById('mainContent'), 'vehicles');
+                    alert('Saved.'); await this.renderFleet(this._movedAway() ? this._page(-1) : document.getElementById('mainContent'), 'vehicles');
                 } catch (e) { alert('Could not save: ' + (e.message || e)); }
             },
             // Driver's trip page: opened from the link, no login
@@ -11704,7 +11814,7 @@ ${ppSection}
             async _saveFleetVehicle(id) {
                 const p = { id: id || '', name: this._fVal('fvName'), plate: this._fVal('fvPlate'), make_model: this._fVal('fvModel'), year: this._fVal('fvYear'), odometer: this._fVal('fvOdo'), status: this._fVal('fvStatus'), notes: this._fVal('fvNotes') };
                 try { const { error } = await supabaseClient.rpc('save_vehicle', { p }); if (error) throw error;
-                    document.getElementById('fvOverlay')?.remove(); await this.renderFleet(document.getElementById('mainContent'), 'vehicles');
+                    document.getElementById('fvOverlay')?.remove(); await this.renderFleet(this._movedAway() ? this._page(-1) : document.getElementById('mainContent'), 'vehicles');
                 } catch (e) { alert('Could not save: ' + (e.message || e)); }
             },
             openFleetDriverForm(id) {
@@ -11717,7 +11827,7 @@ ${ppSection}
             async _saveFleetDriver(id) {
                 const p = { id: id || '', name: this._fVal('fdName'), phone: this._fVal('fdPhone'), licence_no: this._fVal('fdLic'), licence_expiry: this._fVal('fdExp'), active: this._fVal('fdActive') === 'true', notes: this._fVal('fdNotes') };
                 try { const { error } = await supabaseClient.rpc('save_driver', { p }); if (error) throw error;
-                    document.getElementById('fdOverlay')?.remove(); await this.renderFleet(document.getElementById('mainContent'), 'drivers');
+                    document.getElementById('fdOverlay')?.remove(); await this.renderFleet(this._movedAway() ? this._page(-1) : document.getElementById('mainContent'), 'drivers');
                 } catch (e) { alert('Could not save: ' + (e.message || e)); }
             },
             openMaintenanceForm(vehicleId) {
@@ -11735,7 +11845,7 @@ ${ppSection}
                 const p = { vehicle_id: this._fVal('fmVeh'), kind: this._fVal('fmKind'), done_on: this._fVal('fmDate'), odometer: this._fVal('fmOdo'), cost: this._fVal('fmCost'),
                     description: this._fVal('fmDesc'), vendor: this._fVal('fmVendor'), next_due_on: this._fVal('fmNextOn'), next_due_km: this._fVal('fmNextKm'), set_status: this._fVal('fmStatus') };
                 try { const { error } = await supabaseClient.rpc('add_maintenance', { p }); if (error) throw error;
-                    document.getElementById('fmOverlay')?.remove(); await this.renderFleet(document.getElementById('mainContent'), 'maintenance');
+                    document.getElementById('fmOverlay')?.remove(); await this.renderFleet(this._movedAway() ? this._page(-1) : document.getElementById('mainContent'), 'maintenance');
                 } catch (e) { alert('Could not save: ' + (e.message || e)); }
             },
             // Box on My Approvals
@@ -11805,7 +11915,7 @@ ${ppSection}
                         if (error) throw error;
                         await this._logAudit('store_requests', ref, 'store_evidence_submitted', up.fileName);
                         alert('Evidence uploaded. Procurement will check it.');
-                        await this.renderStore(document.getElementById('mainContent'), 'requests');
+                        await this.renderStore(this._movedAway() ? this._page(-1) : document.getElementById('mainContent'), 'requests');
                     } catch (e) { alert('Could not upload the evidence: ' + (e.message || e)); }
                 };
                 inp.click();
@@ -11823,7 +11933,7 @@ ${ppSection}
                     const { error } = await supabaseClient.rpc('review_store_evidence', { p_ref: ref, p_decision: decision, p_note: note });
                     if (error) throw error;
                     await this._logAudit('store_requests', ref, 'store_evidence_' + decision, note);
-                    await this.renderStore(document.getElementById('mainContent'), 'requests');
+                    await this.renderStore(this._movedAway() ? this._page(-1) : document.getElementById('mainContent'), 'requests');
                 } catch (e) { alert('Could not save: ' + (e.message || e)); }
             },
             async _loadStore() {
@@ -11839,7 +11949,7 @@ ${ppSection}
             },
             // ================= STAFF (add, exit clearance, archive) =================
             async renderStaffAdmin(content, showArch) {
-                content = content || document.getElementById('mainContent');
+                content = content || this._page();
                 document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('active', b.dataset.view === 'staffadmin'));
                 const { data, error } = await supabaseClient.rpc('fms_staff_list');
                 if (error) { content.innerHTML = `<div class="empty-state"><h2>Staff</h2><p>${escHtml(/function|schema cache/i.test(error.message) ? 'Run fms_staff_access.sql first.' : error.message)}</p></div>`; return; }
@@ -11863,7 +11973,7 @@ ${ppSection}
             },
             openStaffExit(i) {
                 const p = this._staffList[i]; if (!p) return;
-                const content = document.getElementById('mainContent'), open = p.open || [], inp = 'width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:8px;box-sizing:border-box;';
+                const content = this._page(), open = p.open || [], inp = 'width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:8px;box-sizing:border-box;';
                 const actions = [];
                 if (p.is_active !== false) {
                     if (p.i_finance) actions.push(open.length ? `<p style="font-size:13px;color:#6B7280;">Finance can confirm only when nothing is open.</p>`
@@ -11896,7 +12006,7 @@ ${ppSection}
                 alert(r.data); await this.renderStaffAdmin(null, what === 'restore' ? false : this._staffArch);
             },
             openAddStaff() {
-                const content = document.getElementById('mainContent'), inp = 'width:100%;padding:10px;border:1px solid var(--border);border-radius:8px;box-sizing:border-box;';
+                const content = this._page(), inp = 'width:100%;padding:10px;border:1px solid var(--border);border-radius:8px;box-sizing:border-box;';
                 content.innerHTML = `<div class="header"><button class="btn btn-secondary" style="font-size:12px;margin-bottom:8px;" onclick="app.goBack('staffadmin')">← Back</button>
                     <h2>Add staff to the FMS</h2><p>Creates their FMS sign-in with a staff role. Finance, Procurement, BO and other roles are still given by the administrator.</p></div>
                     <div id="addStaffBox" style="background:#fff;border:1px solid var(--border);border-radius:12px;padding:18px;max-width:560px;">
@@ -11940,7 +12050,7 @@ ${ppSection}
             _saPayOfficer() { return ['reviewer', 'authorizer'].includes(this.getFinanceStage(this.currentUser)) || !!this._payrollAdmin; },
 
             async renderSalaryAdvances(content) {
-                content = content || document.getElementById('mainContent');
+                content = content || this._page();
                 content.innerHTML = '<div class="empty-state"><p>Loading…</p></div>';
                 if (this._payrollAdmin === undefined) { try { const r = await supabaseClient.rpc('payroll_is_admin'); this._payrollAdmin = r.data === true; } catch (e) { this._payrollAdmin = false; } }
                 const { data, error } = await supabaseClient.rpc('salary_advance_list');
@@ -11970,7 +12080,7 @@ ${ppSection}
             },
 
             async openSalaryAdvanceForm() {
-                const content = document.getElementById('mainContent');
+                const content = this._page();
                 const { data: lim, error } = await supabaseClient.rpc('salary_advance_limits');
                 if (error) { alert(error.message); return; }
                 this._saLim = lim;
@@ -12031,7 +12141,7 @@ ${ppSection}
             },
 
             async viewSalaryAdvance(ref) {
-                const content = document.getElementById('mainContent');
+                const content = this._page();
                 const { data: a, error } = await supabaseClient.rpc('salary_advance_get', { p_ref: ref });
                 if (error) { alert(error.message); return; }
                 this._saCur = a;
@@ -12161,7 +12271,7 @@ ${ppSection}
                 this.viewSalaryAdvance(this._saCur.ref);
             },
             async renderSalaryNetPay() {
-                const content = document.getElementById('mainContent');
+                const content = this._page();
                 const { data, error } = await supabaseClient.rpc('salary_advance_netpay_list');
                 if (error) { alert(error.message); return; }
                 this._saNetRows = data || [];
@@ -12246,7 +12356,7 @@ ${ppSection}
             _payrollMonth(d) { if (!d) return ''; const x = new Date(String(d).slice(0, 10) + 'T00:00:00'); return x.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }); },
 
             async renderPayroll(content) {
-                content = content || document.getElementById('mainContent');
+                content = content || this._page();
                 document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('active', b.dataset.view === 'payroll'));
                 const { data, error } = await supabaseClient.rpc('payroll_list');
                 if (error) { content.innerHTML = `<div class="empty-state"><h2>Payroll</h2><p>${escHtml(/restricted/i.test(error.message) ? 'Payroll is only open to the payroll officers and Finance.' : 'Could not load payroll: ' + error.message)}</p></div>`; return; }
@@ -12271,7 +12381,7 @@ ${ppSection}
 
             // ---------- Prepare / edit
             async openPayrollForm(id) {
-                const content = document.getElementById('mainContent');
+                const content = this._page();
                 content.innerHTML = '<div class="empty-state"><p>Loading…</p></div><div class="rp-skel" role="status" aria-label="Loading"><i></i><i></i><i></i><i></i><i></i></div>';
                 const [pj, ls] = await Promise.all([supabaseClient.rpc('payroll_projects'), supabaseClient.rpc('payroll_list')]);
                 if (pj.error) { alert(pj.error.message); return this.renderPayroll(content); }
@@ -12473,14 +12583,14 @@ ${ppSection}
 
             // ---------- View / act
             async viewPayroll(id) {
-                const content = document.getElementById('mainContent');
+                const content = this._page();
                 document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('active', b.dataset.view === 'payroll'));
                 const { data: r, error } = await supabaseClient.rpc('payroll_get', { p_id: id });
                 if (error) { alert(error.message); return this.renderPayroll(content); }
                 this._prView = r;
                 const adm = r.i_am_admin, fmtDT = d => d ? new Date(d).toLocaleString('en-NG', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
                 const cmp = adm ? this._prCompare(r.payees, r.previous ? { ...r.previous, payees: r.previous_payees } : null) : null;
-                const projName = code => { const p = (this.data.projects || []).find(x => x.code === code); return p ? p.name : ''; };
+                const projName = code => { const p = this._allProjects().find(x => x.code === code); return p ? p.name : ''; };
                 const charges = (r.charges || []);
                 let acts = '';
                 if (adm && r.status === 'submitted' && !r.i_prepared) acts = `
@@ -12733,7 +12843,7 @@ ${ppSection}
                     if (error) throw error;
                     await this._logAudit('store_movements', cnRef, 'store_grr_intake', nothing ? 'nothing for the store' : rows.map(r => `${r.quantity} ${r.name}`).join('; '));
                     document.getElementById('siOverlay')?.remove();
-                    if (document.querySelector('.nav button[data-view="store"]')?.classList.contains('active')) await this.renderStore(document.getElementById('mainContent'), 'stock');
+                    if (document.querySelector('.nav button[data-view="store"]')?.classList.contains('active')) await this.renderStore(this._movedAway() ? this._page(-1) : document.getElementById('mainContent'), 'stock');
                 } catch (e) { alert('Could not take into the store: ' + (e.message || e)); }
             },
             openStoreReceiveForm() {
@@ -12792,7 +12902,7 @@ ${ppSection}
                     if (error) throw error;
                     await this._logAudit('store_movements', this._fVal('stRef') || project, 'store_received', items.map(x => `${x.quantity} ${x.name}`).join('; '));
                     document.getElementById('stOverlay')?.remove();
-                    await this.renderStore(document.getElementById('mainContent'), 'stock');
+                    await this.renderStore(this._movedAway() ? this._page(-1) : document.getElementById('mainContent'), 'stock');
                 } catch (e) { alert('Could not add to the store: ' + (e.message || e)); }
             },
             _srNeededHtml(r) {
@@ -12865,7 +12975,7 @@ ${ppSection}
                     if (error) throw error;
                     await this._logAudit('store_requests', data, 'store_requested', `${q} of item ${itemId}`);
                     document.getElementById('srOverlay')?.remove();
-                    await this.renderStore(document.getElementById('mainContent'), 'requests');
+                    await this.renderStore(this._movedAway() ? this._page(-1) : document.getElementById('mainContent'), 'requests');
                 } catch (e) { alert('Could not send: ' + (e.message || e)); }
             },
             async decideStoreRequest(ref, decision, id) {
@@ -12889,7 +12999,7 @@ ${ppSection}
                     const { error } = await supabaseClient.rpc('decide_store_request', { p_ref: ref, p_decision: decision, p_qty: qty, p_note: note });
                     if (error) throw error;
                     await this._logAudit('store_requests', ref, 'store_' + decision, qty != null ? String(qty) : note);
-                    await this.renderStore(document.getElementById('mainContent'), 'requests');
+                    await this.renderStore(this._movedAway() ? this._page(-1) : document.getElementById('mainContent'), 'requests');
                 } catch (e) { alert('Could not save: ' + (e.message || e)); }
             },
             async confirmStoreReceipt(ref) {
@@ -12899,7 +13009,7 @@ ${ppSection}
                     if (error) throw error;
                     await this._logAudit('store_requests', ref, 'store_received_by_staff', '');
                     alert('Receipt confirmed. After the activity, upload evidence of use (for example the attendance sheet) on this request. Until you do, you cannot ask the store for more items.');
-                    await this.renderStore(document.getElementById('mainContent'), 'requests');
+                    await this.renderStore(this._movedAway() ? this._page(-1) : document.getElementById('mainContent'), 'requests');
                 } catch (e) { alert('Could not confirm: ' + (e.message || e)); }
             },
             async storeRemoveIntake(movementId) {
@@ -12909,7 +13019,7 @@ ${ppSection}
                     const { error } = await supabaseClient.rpc('store_remove_intake', { p_movement: movementId, p_reason: why });
                     if (error) throw error;
                     await this._logAudit('store_movements', String(movementId), 'store_intake_removed', why);
-                    await this.renderStore(document.getElementById('mainContent'), 'moves');
+                    await this.renderStore(this._movedAway() ? this._page(-1) : document.getElementById('mainContent'), 'moves');
                 } catch (e) { alert('Could not remove: ' + (e.message || e)); }
             },
             async storeAdjust(itemId) {
@@ -12922,7 +13032,7 @@ ${ppSection}
                     const { error } = await supabaseClient.rpc('store_adjust', { p_item: itemId, p_delta: d, p_reason: why });
                     if (error) throw error;
                     await this._logAudit('store_movements', String(itemId), 'store_adjusted', `${d} (${why})`);
-                    await this.renderStore(document.getElementById('mainContent'), 'stock');
+                    await this.renderStore(this._movedAway() ? this._page(-1) : document.getElementById('mainContent'), 'stock');
                 } catch (e) { alert('Could not save: ' + (e.message || e)); }
             },
             async storeReorder(itemId) {
@@ -12932,7 +13042,7 @@ ${ppSection}
                 try {
                     const { error } = await supabaseClient.rpc('store_set_reorder', { p_item: itemId, p_level: v.trim() === '' ? null : parseFloat(v) });
                     if (error) throw error;
-                    await this.renderStore(document.getElementById('mainContent'), 'stock');
+                    await this.renderStore(this._movedAway() ? this._page(-1) : document.getElementById('mainContent'), 'stock');
                 } catch (e) { alert('Could not save: ' + (e.message || e)); }
             },
             _storeWaitingBox() {
@@ -14109,6 +14219,7 @@ ${this._dcPrint(cn, _gv2 && _gv2.name)}
             // Procurement declares a limited market up front, rather than
             // discovering the option only after the three-quote rule blocks them.
             async requestQuoteException(refNumber) {
+                const atPage = this._navSeq;
                 const why = (document.getElementById('qaLimitedMarketReason')?.value || '').trim();
                 if (why.length < 25) {
                     alert('Please explain how many providers exist and why the others aren\'t viable.\n\nThis bypasses a procurement control, so the ED needs enough to decide on.');
@@ -14138,13 +14249,14 @@ ${this._dcPrint(cn, _gv2 && _gv2.name)}
                     if (li !== -1) Object.assign(this.data.conceptNotes[li], { quoteExceptionStatus: 'pending', quoteExceptionReason: why, quoteExceptionRequestedBy: this.currentUser });
                     this.clearCache();
                     alert('Sent to the ED.\n\nYou can still enter the quotes you do have — the PO can be raised once the exception is approved.');
-                    await this._afterDecision('concept_notes', refNumber);
+                    await this._afterDecision('concept_notes', refNumber, atPage);
                 } catch(e) { alert('Error: ' + e.message); }
             },
 
             // The ED decides on a 3-quote exception (Procurement Policy 2026, 3.2 f).
             // Procurement can't self-certify a control bypass.
             async resolveQuoteException(refNumber, approve) {
+                const atPage = this._navSeq;
                 if (this.getUserRole() !== 'ed') { alert('Only the ED can decide this.'); return; }
                 const cn = this.data.conceptNotes.find(c => c.refNumber === refNumber)
                         || (await supabaseClient.from('concept_notes').select('*').eq('refNumber', refNumber).single()).data;
@@ -14189,7 +14301,7 @@ ${this._dcPrint(cn, _gv2 && _gv2.name)}
                     alert('Exception declined.');
                 }
                 this.clearCache();
-                await this._afterDecision('concept_notes', refNumber);
+                await this._afterDecision('concept_notes', refNumber, atPage);
             },
 
             // ── PO amendment ──────────────────────────────────────────────
@@ -14616,7 +14728,7 @@ ${this._dcPrint(cn, _gv2 && _gv2.name)}
             },
 
             // Shared notes: the whole amount is measured against the lowest limit among the projects, so sharing never avoids the ED
-            _boLimit(cn) { const codes = this._projCodes(cn); return Math.min(...(codes.length ? codes : ['']).map(c => { const p = (this.data.projects || []).find(x => x.code === c); return Number((p && p.budgetLimit_bo) || 1000000); })); },
+            _boLimit(cn) { const codes = this._projCodes(cn); return Math.min(...(codes.length ? codes : ['']).map(c => { const p = this._allProjects().find(x => x.code === c); return Number((p && p.budgetLimit_bo) || 1000000); })); },
             // Whose turn on a PO cost increase: the Budget Owner first; above her limit the ED after her pre-signature;
             // the ED also acts on notes the Budget Owner raised herself
             _varianceIsMine(cn) {
@@ -14973,24 +15085,8 @@ ${this._dcPrint(cn, _gv2 && _gv2.name)}
                 '<button onclick="app._showAddProjectForm()" class="btn btn-primary" style="font-size:12px;padding:8px 16px;">+ Add Project</button>' +
                 '</div>' +
                 '<div id="projectMgmtTable">' +
-                '<table style="width:100%;border-collapse:collapse;"><thead><tr style="background:var(--primary);color:#fff;font-size:11px;text-transform:uppercase;">' +
-                '<th style="padding:10px 12px;">Code</th><th style="padding:10px 12px;">Name</th><th style="padding:10px 12px;">Budget</th>' +
-                '<th style="padding:10px 12px;">BO Limit</th><th style="padding:10px 12px;">Donor</th><th style="padding:10px 12px;">End Date</th>' +
-                '<th style="padding:10px 12px;">Active</th><th style="padding:10px 12px;"></th>' +
-                '</tr></thead><tbody>' +
-                this.data.projects.map(p =>
-                    '<tr style="border-bottom:1px solid var(--border);font-size:13px;">' +
-                    '<td style="padding:9px 12px;font-weight:700;color:var(--primary);">' + p.code + '</td>' +
-                    '<td style="padding:9px 12px;">' + p.name + '</td>' +
-                    '<td style="padding:9px 12px;">₦' + Number(p.budget||0).toLocaleString() + '</td>' +
-                    '<td style="padding:9px 12px;">₦' + Number(p.budgetLimit_bo||1000000).toLocaleString() + '</td>' +
-                    '<td style="padding:9px 12px;font-size:12px;">' + (p.donor||'—') + '</td>' +
-                    '<td style="padding:9px 12px;font-size:12px;">' + (p.endDate ? new Date(p.endDate).toLocaleDateString('en-NG') : '—') + '</td>' +
-                    '<td style="padding:9px 12px;"><span style="color:' + (p.active!==false?'#1F6F4A':'#B42318') + ';font-weight:700;">' + (p.active!==false?'✓ Active':'✗ Closed') + '</span></td>' +
-                    '<td style="padding:9px 12px;"><button onclick="app._editProject(\'' + p.code + '\')" style="padding:4px 10px;background:none;border:1px solid var(--primary);border-radius:6px;color:var(--primary);font-size:11px;cursor:pointer;">Edit</button></td>' +
-                    '</tr>'
-                ).join('') +
-                '</tbody></table></div>' +
+                this._projTable() +
+                '</div>' +
                 '<div id="projectFormContainer"></div>' +
                 '</div>';
                 this._soTabs(content);
@@ -15009,8 +15105,142 @@ ${this._dcPrint(cn, _gv2 && _gv2.name)}
                 show(this._soTab && ids.includes(this._soTab) ? this._soTab : 'soConceptNotes');
             },
 
-            _showAddProjectForm(existing) {
-                const p = existing || {};
+            _projTable() {
+                const all = this._allProjects(), tab = this._projTab || 'open', L = all.filter(p => tab === 'open' ? p.active : !p.active), B = (k, t) => `<button type="button" class="btn ${tab === k ? 'btn-primary' : 'btn-secondary'}" style="font-size:13px;padding:8px 16px;" onclick="app._projTab='${k}';app._projDraw()">${t}</button>`;
+                const D = x => x ? new Date(x).toLocaleDateString() : '—', bt = (f, t, k) => `<button type="button" class="action-btn" style="min-width:0;margin:0;padding:8px 12px;font-size:13px;" onclick="app.${f}('${escHtml(k)}')">${t}</button>`;
+                return `<div style="display:flex;gap:8px;margin-bottom:14px;">${B('open', 'Open (' + all.filter(p => p.active).length + ')')}${B('closed', 'Closed (' + all.filter(p => !p.active).length + ')')}</div>` + (!L.length ? '<p style="color:var(--text-muted);">None.</p>'
+                    : `<div class="table-container"><table><thead><tr><th>Project</th><th>Period</th><th class="num">Budget</th><th class="num">BO limit</th><th>Status</th><th></th></tr></thead><tbody data-nopg="1">${L.map(p => `<tr><td><b>${escHtml(p.code)}</b><div>${escHtml(p.name)}</div>${p.donor ? `<div style="font-size:12px;color:var(--text-muted);">${escHtml(p.donor)}</div>` : ''}</td>
+                        <td style="white-space:nowrap;">${D(p.startDate)} to ${D(p.endDate)}</td><td class="num">₦${p.budget.toLocaleString()}</td><td class="num">₦${p.budgetLimit_bo.toLocaleString()}</td>
+                        <td>${this._projChipState(p)}${!p.active && (p.closed_by || p.close_note) ? `<div style="font-size:12px;color:var(--text-muted);margin-top:4px;">${escHtml([p.closed_by, p.close_note].filter(Boolean).join(': '))}</div>` : ''}</td>
+                        <td><div style="display:flex;gap:6px;flex-wrap:wrap;">${p.active ? bt('_editProject', 'Edit', p.code) + (p.endDate && String(p.endDate).slice(0, 4) <= String(new Date().getFullYear()) ? bt('_nextYearProject', 'Next year', p.code) : '') + bt('_closeProject', 'Close', p.code) : bt('_projMoney', 'Money left', p.code) + bt('_nextYearProject', 'Next year', p.code) + bt('_reopenProject', 'Reopen', p.code)}</div></td></tr>`).join('')}</tbody></table></div>`);
+            },
+            // ── Money spent before, or outside, the FMS: the Expense Tracker's figure, confirmed once per project ──
+            async _projBeforeDraw() {
+                const box = document.getElementById('projBefore'); if (!box) return;
+                const { data, error } = await supabaseClient.rpc('project_before_list'); if (error || !Array.isArray(data) || !document.body.contains(box)) return;
+                this._beforeRows = data; const m = n => '₦' + Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 });
+                const L = data.filter(p => !p.at && Number(p.tracker.total) > 0), ok = data.filter(p => p.at); if (!data.length) return;
+                const row = (p, t, b) => `<div style="display:flex;justify-content:space-between;gap:14px;align-items:center;flex-wrap:wrap;padding:12px 0;border-top:1px solid #E1E9E4;"><div style="flex:1 1 260px;"><b>${escHtml(p.code)}</b>, ${escHtml(p.name)}<div style="font-size:13px;color:#4B5A52;">${t}</div></div><button type="button" class="action-btn" style="min-width:0;margin:0;padding:8px 14px;" onclick="app._projBefore('${escHtml(p.code)}')">${b}</button></div>`;
+                box.innerHTML = `<h3 style="margin:28px 0 6px;">Spent before the FMS</h3><p style="margin:0 0 10px;font-size:14px;color:var(--text-muted);">Money spent on a project that never passed through the FMS. It counts only after somebody confirms it.</p>
+                    ${L.length ? `<div style="background:#FFF8EA;border:1px solid #E8B93A;border-radius:12px;padding:4px 18px;margin-bottom:12px;">${L.map((p, i) => row(p, `The Expense Tracker shows <b>${m(p.tracker.total)}</b> outside the FMS. Not counted yet.`, 'Check')).join('').replace('border-top:1px solid #E1E9E4;', '')}</div>` : ''}
+                    ${ok.length ? ok.map(p => row(p, `${Number(p.amount) ? m(p.amount) + ' counted' : 'None counted'}. Confirmed by ${escHtml(p.by)}, ${new Date(p.at).toLocaleDateString()}: ${escHtml(p.note)}`, 'Change')).join('') : ''}
+                    <button type="button" class="action-btn" style="min-width:0;margin:10px 0 0;padding:8px 14px;" onclick="app._projBefore('')">Enter it for another project</button>`;
+            },
+            async _projBefore(code) {
+                const D = this._beforeRows || []; if (!code) { const c = await uiPrompt('Project code, for example DRT102:'); if (!c) return; code = c.trim().toUpperCase(); }
+                const p = D.find(x => x.code === code); if (!p) { alert('No project has the code ' + code + '.'); return; }
+                const T = p.tracker || {}, m = n => '₦' + Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 }), d = x => x ? new Date(x).toLocaleDateString() : '', I = 'width:100%;padding:10px 12px;border:1px solid #C9D6CE;border-radius:8px;font-size:14px;box-sizing:border-box;', lb = 'display:block;font-weight:600;font-size:14px;margin:14px 0 5px;';
+                document.getElementById('pbOv')?.remove(); const o = document.createElement('div'); o.id = 'pbOv'; o._code = code; o._total = Number(T.total || 0); o.style.cssText = 'position:fixed;inset:0;background:rgba(23,37,30,.55);z-index:9000;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:24px 14px;';
+                const opt = (v, t, h, on) => `<label style="display:flex;gap:10px;align-items:flex-start;padding:9px 0;cursor:pointer;"><input type="radio" name="pbTo" value="${v}" ${on ? 'checked' : ''} style="margin-top:4px;" onchange="document.getElementById('pbAmtBox').style.display=this.value==='yes'?'':'none'"><span><b>${t}</b><br><span style="font-size:13px;color:#4B5A52;">${h}</span></span></label>`;
+                o.innerHTML = `<div role="dialog" aria-label="Spent before the FMS" style="background:#fff;border-radius:14px;max-width:580px;width:100%;padding:24px;box-sizing:border-box;"><h3 style="margin:0 0 12px;font-size:20px;">${escHtml(code)}: spent before the FMS</h3>
+                    <div style="background:#F2F6F3;border-radius:10px;padding:12px 16px;font-size:14px;"><b>In the Expense Tracker, not in the FMS</b>${(T.rows || []).map(r => `<div style="display:flex;justify-content:space-between;gap:16px;padding:6px 0 0;"><span>${escHtml(r.source)}${r.entries ? `<br><span style="font-size:12px;color:#4B5A52;">${r.entries} entries${r.from ? ', ' + d(r.from) + ' to ' + d(r.to) : ''}</span>` : ''}</span><span>${m(r.amount)}</span></div>`).join('') || '<div>Nothing found.</div>'}
+                        <div style="border-top:1px solid #C9D6CE;margin-top:8px;padding-top:8px;display:flex;justify-content:space-between;"><span>Budget in the FMS</span><b>${m(p.budget)}</b></div>${T.tracker_budget ? `<div style="display:flex;justify-content:space-between;"><span>Budget in the Expense Tracker</span><b>${m(T.tracker_budget)}</b></div>` : ''}</div>
+                    <p style="font-weight:600;margin:16px 0 0;">When this budget was entered in the FMS, was it:</p>
+                    ${opt('yes', 'The whole grant', 'Then the earlier spending must be taken off.', !p.at || Number(p.amount) > 0)}${opt('no', 'Only what was left when the FMS started', 'Then the earlier spending is already off. Nothing more is counted.', p.at && !Number(p.amount))}
+                    <div id="pbAmtBox" style="${p.at && !Number(p.amount) ? 'display:none;' : ''}"><label style="${lb}" for="pbAmt">Spent before the FMS (₦)</label><input id="pbAmt" type="number" min="0" step="0.01" value="${p.at ? Number(p.amount) : o._total || ''}" style="${I}"></div>
+                    <label style="${lb}" for="pbNote">Where the figure comes from *</label><textarea id="pbNote" rows="2" placeholder="For example: Financial Tracker, agreed with the donor report of June 2026" style="${I}">${escHtml(p.note || '')}</textarea>
+                    <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px;"><button type="button" class="btn btn-secondary" onclick="document.getElementById('pbOv').remove()">Cancel</button><button type="button" class="btn btn-primary" id="pbSave" onclick="app._pbSave()">Confirm</button></div></div>`;
+                document.body.appendChild(o);
+            },
+            async _pbSave() {
+                const o = document.getElementById('pbOv'), g = id => document.getElementById(id), yes = document.querySelector('[name=pbTo]:checked').value === 'yes', amt = yes ? Number(g('pbAmt').value) : 0, note = g('pbNote').value.trim(), b = g('pbSave');
+                if (yes && !(amt > 0)) { alert('Enter the amount spent before the FMS.'); return; } if (note.length < 5) { alert('Write where the figure comes from.'); g('pbNote').focus(); return; } if (b.disabled) return;
+                const pj = this._allProjects().find(x => x.code === o._code) || {}, inFms = (this.data.payments || []).filter(x => x.status === 'paid').reduce((t, x) => t + this._partOf(x, o._code, x.amount), 0), over = amt + inFms - Number(pj.budget || 0), N = n => '₦' + Math.round(n).toLocaleString();
+                if (yes && over > 1 && !(await uiConfirm(`This would put ${o._code} ${N(over)} over its budget.
+
+Spent before the FMS: ${N(amt)}
+Paid in the FMS: ${N(inFms)}
+Budget: ${N(pj.budget)}
+
+This usually means the same spending is recorded in both places, or the FMS budget was only what was left. Count it anyway?`))) return;
+                b.disabled = true;
+                const { error } = await supabaseClient.rpc('project_before_set', { p_code: o._code, p_amount: amt, p_note: note }); if (error) { b.disabled = false; alert('Not saved: ' + error.message); return; }
+                await this._logAudit('projects', o._code, 'spent_before_fms', `₦${amt.toLocaleString()} confirmed by ${this.currentUser}: ${note}`); o.remove(); await this._reloadProjects(); alert('Confirmed.'); this.renderReports(document.getElementById('mainContent'));
+            },
+            // ── Money left on closed projects: back to the donor, to the operational reserve, or into next year for RAHAMA's own money ──
+            async _projMoneyDraw() {
+                const box = document.getElementById('projMoney'); if (!box) return;
+                const { data, error } = await supabaseClient.rpc('project_money_status'); if (error || !data || !document.body.contains(box)) return;
+                const m = n => '₦' + Number(n || 0).toLocaleString(undefined, { maximumFractionDigits: 2 }), L = (data.rows || []).filter(r => r.decision || Number(r.figures.left) > 0.5); if (!L.length && !Number(data.reserve)) return;
+                const TO = { donor: 'Back to the donor', reserve: 'Operational reserve', next_year: 'Carried into ', none: 'Nothing to move' };
+                box.innerHTML = `<h3 style="margin:28px 0 6px;">Money left on closed projects</h3><p style="margin:0 0 12px;font-size:14px;color:var(--text-muted);">Operational reserve so far: <b style="color:var(--text);">${m(data.reserve)}</b></p>
+                    <div class="table-container"><table><thead><tr><th>Project</th><th class="num">Amount</th><th>Where it goes</th><th>Status</th><th></th></tr></thead><tbody data-nopg="1">${L.map(r => { const d = r.decision, k = escHtml(r.code), b = (f, t) => `<button type="button" class="action-btn" style="min-width:0;margin:0;padding:8px 14px;" onclick="app.${f}('${k}')">${t}</button>`;
+                        return `<tr><td><b>${k}</b><div>${escHtml(r.name)}</div></td><td class="num">${m(d ? d.amount : r.figures.left)}</td><td>${d ? escHtml(TO[d.goes_to] + (d.to_project || '')) + (d.proof ? `<div style="font-size:12px;color:var(--text-muted);">${escHtml(d.proof)}</div>` : '') : '—'}</td>
+                            <td style="font-size:13px;">${!d ? (r.open_items ? r.open_items + ' unfinished items first' : r.before_open ? 'Confirm the spending before the FMS first' : 'Not decided') : d.done_at ? `Done ${new Date(d.done_at).toLocaleDateString()}${d.done_ref ? `<div style="color:var(--text-muted);">${escHtml(d.done_ref)}</div>` : ''}` : `Decided by ${escHtml(d.decided_by)}, ${new Date(d.decided_at).toLocaleDateString()}. Finance to move it.`}</td>
+                            <td>${(!d || !d.done_at) && data.can_decide && !r.open_items && !r.before_open ? b('_projMoney', d ? 'Change' : 'Decide') : d && !d.done_at && data.can_settle ? b('_projMoneyDone', 'Record as moved') : ''}</td></tr>`; }).join('')}</tbody></table></div>`;
+            },
+            async _projMoney(code, quiet) {
+                const { data, error } = await supabaseClient.rpc('project_money_status'); if (error) { if (!quiet) alert('Could not read the figures: ' + error.message); return; }
+                const r = (data.rows || []).find(x => x.code === code); if (!r) return; const f = r.figures, left = Number(f.left), m = n => '₦' + Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                if (r.decision && r.decision.done_at) { if (!quiet) alert(`Already dealt with on ${new Date(r.decision.done_at).toLocaleDateString()}. ${r.decision.done_ref || ''}`); return; }
+                if (r.open_items) { if (!quiet) alert(`${code} still has ${r.open_items} unfinished item(s), so the amount left can still change. Finish them first.`); return; }
+                if (r.before_open) { alert(`The Expense Tracker shows spending on ${code} that is not in the FMS. Confirm it in Reports first, so the amount left is right.`); return; }
+                if (left <= 0.5) { if (!quiet) alert(left < -0.5 ? `${code} is overspent by ${m(-left)}. There is nothing to move.` : `Nothing is left on ${code}.`); return; }
+                const next = this.data.projects.filter(p => p.own_funds && p.code !== code), I = 'width:100%;padding:10px 12px;border:1px solid #C9D6CE;border-radius:8px;font-size:14px;box-sizing:border-box;', lb = 'display:block;font-weight:600;font-size:14px;margin:14px 0 5px;';
+                const line = (k, v) => `<div style="display:flex;justify-content:space-between;gap:16px;padding:3px 0;"><span>${k}</span><span style="font-variant-numeric:tabular-nums;">${v}</span></div>`, opt = (v, t, h) => `<label style="display:flex;gap:10px;align-items:flex-start;padding:9px 0;cursor:pointer;"><input type="radio" name="pmTo" value="${v}" style="margin-top:4px;" onchange="app._pmPick()"><span><b>${t}</b><br><span style="font-size:13px;color:#4B5A52;">${h}</span></span></label>`;
+                document.getElementById('pmOv')?.remove(); const o = document.createElement('div'); o.id = 'pmOv'; o.style.cssText = 'position:fixed;inset:0;background:rgba(23,37,30,.55);z-index:9000;display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:24px 14px;'; o._own = r.own; o._code = code;
+                o.innerHTML = `<div role="dialog" aria-label="Money left on ${escHtml(code)}" style="background:#fff;border-radius:14px;max-width:560px;width:100%;padding:24px;box-sizing:border-box;">
+                    <h3 style="margin:0 0 12px;font-size:20px;">Money left on ${escHtml(code)}</h3>
+                    <div style="background:#F2F6F3;border-radius:10px;padding:12px 16px;font-size:14px;">${line('Budget', m(f.budget))}${Number(f.before) ? line('Spent before the FMS', '− ' + m(f.before)) : ''}${line('Paid in the FMS', '− ' + m(f.paid))}${Number(f.payroll) ? line('Payroll', '− ' + m(f.payroll)) : ''}${Number(f.returned) ? line('Given back at retirement', '+ ' + m(f.returned)) : ''}<div style="border-top:1px solid #C9D6CE;margin-top:6px;padding-top:6px;font-weight:700;">${line('Left', m(left))}</div></div>
+                    ${r.own ? '' : `<p style="font-size:13px;color:#4B5A52;margin:10px 0 0;">This compares spending with the budget. If the donor has not sent the whole budget, enter only what is actually in the bank.${r.cash_received ? ' The Expense Tracker says the donor has sent ' + m(r.cash_received) + '.' : ''}</p>`}
+                    <div style="margin-top:12px;">${r.own ? opt('next_year', 'Carry into the next year', next.length ? "It is added to the new year's budget." : 'First open the new year with Next year, then come back here.')
+                        : opt('donor', 'Send it back to the donor', 'Finance makes the refund and records the bank reference.') + opt('reserve', 'Move it to the operational reserve', 'Only when the grant allows it. You must write what allows it.')}${opt('none', 'Nothing to move', 'For example, the donor never sent this part.')}</div>
+                    <div id="pmNext" style="display:none;"><label style="${lb}" for="pmProj">Add it to</label><select id="pmProj" style="${I}">${next.map(p => `<option value="${escHtml(p.code)}">${escHtml(p.code)}, ${escHtml(p.name)}</option>`).join('')}</select></div>
+                    <div id="pmAmtBox"><label style="${lb}" for="pmAmt">Amount (₦)</label><input id="pmAmt" type="number" step="0.01" min="0" value="${left}" style="${I}"></div>
+                    <label style="${lb}" for="pmProof" id="pmProofL">Note (optional)</label><textarea id="pmProof" rows="2" style="${I}"></textarea>
+                    <div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px;"><button type="button" class="btn btn-secondary" onclick="document.getElementById('pmOv').remove()">Decide later</button><button type="button" class="btn btn-primary" id="pmSave" onclick="app._pmSave()">Save</button></div></div>`;
+                document.body.appendChild(o);
+            },
+            _pmPick() {
+                const v = (document.querySelector('[name=pmTo]:checked') || {}).value, g = id => document.getElementById(id);
+                g('pmNext').style.display = v === 'next_year' ? '' : 'none'; g('pmAmtBox').style.display = v === 'none' ? 'none' : '';
+                g('pmProofL').textContent = v === 'reserve' ? "What allows it: the grant agreement clause, or the donor's written approval and date *" : v === 'none' ? 'Why there is nothing to move *' : 'Note (optional)';
+            },
+            async _pmSave() {
+                const o = document.getElementById('pmOv'), g = id => document.getElementById(id), v = (document.querySelector('[name=pmTo]:checked') || {}).value, b = g('pmSave'); if (b.disabled) return;
+                if (!v) { alert('Choose where the money goes.'); return; }
+                if (v === 'next_year' && !g('pmProj').value) { alert('Open the new year first, with the Next year button, then come back here.'); return; }
+                if ((v === 'reserve' && g('pmProof').value.trim().length < 10) || (v === 'none' && !g('pmProof').value.trim())) { alert(v === 'reserve' ? 'Write what allows it: the grant agreement clause, or written approval from the donor and its date.' : 'Write why there is nothing to move.'); g('pmProof').focus(); return; }
+                const amt = v === 'none' ? 0 : Number(g('pmAmt').value), proof = g('pmProof').value.trim(), to = v === 'next_year' ? g('pmProj').value : null; b.disabled = true;
+                const { error } = await supabaseClient.rpc('project_money_decide', { p_code: o._code, p_goes_to: v, p_amount: amt, p_proof: proof || null, p_to_project: to });
+                if (error) { b.disabled = false; alert('Not saved: ' + error.message); return; }
+                await this._logAudit('projects', o._code, 'money_left_decided', `₦${amt.toLocaleString()} ${{ donor: 'back to the donor', reserve: 'to the operational reserve', next_year: 'carried into ' + to, none: 'nothing to move' }[v]}, by ${this.currentUser}${proof ? '. ' + proof : ''}`);
+                o.remove(); await this._reloadProjects(); this._projDraw(); this._projMoneyDraw(); alert(v === 'donor' || v === 'reserve' ? 'Saved. Finance has been told to move the money.' : 'Saved.');
+            },
+            async _projMoneyDone(code) {
+                const ref = await uiPrompt(`Record that the money left on ${code} has moved.\n\nBank reference:`); if (ref === null) return; if (ref.trim().length < 3) { alert('Enter the bank reference.'); return; }
+                const { error } = await supabaseClient.rpc('project_money_done', { p_code: code, p_ref: ref.trim() }); if (error) { alert('Not saved: ' + error.message); return; }
+                await this._logAudit('projects', code, 'money_left_moved', `Recorded by ${this.currentUser}. Bank reference ${ref.trim()}`); alert('Saved.'); this._projMoneyDraw();
+            },
+            _projDraw() { const e = document.getElementById('projectMgmtTable'); if (e) e.innerHTML = this._projTable(); const f = document.getElementById('projectFormContainer'); if (f) f.innerHTML = ''; },
+            async _closeProject(code) {
+                const { data, error } = await supabaseClient.rpc('project_open_items', { p_code: code }); if (error) { alert('Could not check the project: ' + error.message); return; }
+                const L = data || [], by = {}; L.forEach(x => (by[x.kind] = by[x.kind] || []).push(x));
+                const list = Object.entries(by).map(([k, v]) => `• ${k}: ${v.length} (₦${v.reduce((t, x) => t + Number(x.amount || 0), 0).toLocaleString()})\n   ${v.slice(0, 4).map(x => x.ref).join(', ')}${v.length > 4 ? ' and ' + (v.length - 4) + ' more' : ''}`).join('\n');
+                const why = await uiPrompt(L.length ? `Close ${code}? These are not finished:\n\n${list}\n\nIt is better to finish them first. To close it anyway, write the reason. They can still be paid and retired, but no new concept note can be raised.`
+                    : `Close ${code}?\n\nEverything on it is paid and retired. No new concept note can be raised on it, and it stays in the reports for its years.\n\nNote (optional):`);
+                if (why === null) return; if (L.length && !why.trim()) { alert('Write the reason for closing it with unfinished items.'); return; }
+                this._projDone(await supabaseClient.rpc('project_set_closed', { p_code: code, p_close: true, p_note: why.trim() || null }), code, 'closed', why);
+            },
+            async _reopenProject(code) {
+                const why = await uiPrompt(`Reopen ${code}?\n\nReason (kept in the budget changes log):`); if (why === null) return; if (!why.trim()) { alert('Write the reason.'); return; }
+                this._projDone(await supabaseClient.rpc('project_set_closed', { p_code: code, p_close: false, p_note: why.trim() }), code, 'reopened', why);
+            },
+            async _projDone(r, code, what, why) {
+                if (r.error) { alert('Not done: ' + r.error.message); return; }
+                await this._logAudit('projects', code, what, `${what === 'closed' ? 'Closed' : 'Reopened'} by ${this.currentUser}${why.trim() ? ': ' + why.trim() : ''}`);
+                await this._reloadProjects(); this._projDraw(); alert(`${code} ${what}.`);
+                if (what === 'closed') await this._projMoney(code, true);
+            },
+            // A yearly budget continues as a new project with its own code, dates and budget, so the old year's figures never change
+            _nextYearProject(code) {
+                const p = this._allProjects().find(x => x.code === code); if (!p) return;
+                const y = Math.max(Number(String(p.endDate || '').slice(0, 4)) + 1 || 0, new Date().getFullYear() + (new Date().getMonth() > 8 ? 1 : 0)), base = p.code.replace(/-\d\d$/, '');
+                this._showAddProjectForm(null, { code: base + '-' + String(y).slice(2), name: p.name.replace(/\s*20\d\d$/, '') + ' ' + y, donor: p.donor, budgetLimit_bo: p.budgetLimit_bo, startDate: y + '-01-01', endDate: y + '-12-31', own_funds: p.own_funds });
+                document.getElementById('projectFormContainer').scrollIntoView({ block: 'start' }); document.getElementById('pBudget').focus();
+            },
+            _showAddProjectForm(existing, start) {
+                const p = existing || start || {};
                 document.getElementById('projectFormContainer').innerHTML = `
                 <div style="margin-top:20px;background:var(--bg);border:1px solid var(--border);border-radius:12px;padding:24px;">
                     <h4 style="margin-bottom:16px;">${existing ? 'Edit' : 'Add New'} Project</h4>
@@ -15023,8 +15253,9 @@ ${this._dcPrint(cn, _gv2 && _gv2.name)}
                         <div><label style="font-size:12px;font-weight:600;">Start Date</label><input id="pStartDate" type="date" value="${p.startDate||''}" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px;margin-top:4px;box-sizing:border-box;"></div>
                         <div><label style="font-size:12px;font-weight:600;">End Date</label><input id="pEndDate" type="date" value="${p.endDate||''}" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px;margin-top:4px;box-sizing:border-box;"></div>
                         <div style="grid-column:1/-1;"><label style="font-size:12px;font-weight:600;">${existing ? 'Reason for change * <span style="font-weight:400;color:var(--text-muted);">(needed if the budget, limit, dates or status change; kept in the budget changes log)</span>' : 'Note for the budget changes log <span style="font-weight:400;color:var(--text-muted);">(optional)</span>'}</label><textarea id="pReason" rows="2" placeholder="${existing ? 'For example: donor approved budget amendment 2, letter dated 3 Nov 2026' : 'For example: grant agreement signed 1 Nov 2026'}" style="width:100%;padding:8px 10px;border:1px solid var(--border);border-radius:6px;font-family:inherit;"></textarea>${existing && this._oversightRole() ? `<a href="#" onclick="app.showView('budgetLog');setTimeout(()=>{app._pblProject='${p.code}';app._drawBudgetLog()},600);return false;" style="font-size:12px;">See this project's change history ›</a>` : ''}</div>
-                        <div style="grid-column:1/-1;display:flex;align-items:center;gap:8px;"><input id="pActive" type="checkbox" ${p.active!==false?'checked':''} style="width:16px;height:16px;"><label style="font-size:13px;">Project is active</label></div>
+                        
                     </div>
+                    ${this._hasOwnFunds ? `<label style="display:flex;gap:8px;align-items:center;margin-top:14px;font-size:13px;"><input id="pOwn" type="checkbox" ${p.own_funds ? 'checked' : ''} style="width:16px;height:16px;">RAHAMA's own money, such as administration. What is left can be carried into the next year.</label>` : ''}
                     <div style="margin-top:16px;display:flex;gap:10px;">
                         <button onclick="app._saveProject(${existing?`'${p.code}'`:'null'})" class="btn btn-primary" style="font-size:13px;">💾 Save Project</button>
                         <button onclick="document.getElementById('projectFormContainer').innerHTML=''" class="btn btn-secondary" style="font-size:13px;">Cancel</button>
@@ -15033,7 +15264,7 @@ ${this._dcPrint(cn, _gv2 && _gv2.name)}
             },
 
             _editProject(code) {
-                const p = this.data.projects.find(pr => pr.code === code);
+                const p = this._allProjects().find(pr => pr.code === code);
                 if (p) this._showAddProjectForm(p);
             },
 
@@ -15056,29 +15287,29 @@ ${this._dcPrint(cn, _gv2 && _gv2.name)}
                 const donor    = document.getElementById('pDonor')?.value?.trim()||null;
                 const startDate = document.getElementById('pStartDate')?.value||null;
                 const endDate  = document.getElementById('pEndDate')?.value||null;
-                const active   = document.getElementById('pActive')?.checked !== false;
+                const active   = true;   // open or closed changes only through Close and Reopen
                 if (!code || !name || !budget) { alert('Code, Name and Budget are required.'); return; }
                 if (startDate && endDate && startDate > endDate) { alert('Start Date cannot be after End Date.'); return; }
-                const payload  = { code, name, budget, budgetLimit_bo: boLimit, donor, startDate, endDate, active };
+                const payload  = { code, name, budget, budgetLimit_bo: boLimit, donor, startDate, endDate };
+                const own = document.getElementById('pOwn'); if (own) payload.own_funds = own.checked;
+                if (!existingCode && this._allProjects().some(p => p.code === code)) { alert('The code ' + code + ' is already used. Choose another.'); return; }
                 const reason   = (document.getElementById('pReason')?.value || '').trim();
                 if (existingCode) {
-                    const before = this.data.projects.find(p => p.code === existingCode) || {};
+                    const before = this._allProjects().find(p => p.code === existingCode) || {};
                     const same = (a, b) => String(a ?? '') === String(b ?? '');
                     const tracked = !same(before.budget, budget) || !same(before.budgetLimit_bo, boLimit) || !same(before.startDate, startDate)
-                        || !same(before.endDate, endDate) || (before.active !== false) !== active;
+                        || !same(before.endDate, endDate);
                     if (tracked && !reason) { alert('Please give a reason for the change. It is kept in the budget changes log.'); document.getElementById('pReason')?.focus(); return; }
                 }
                 try {
                     if (existingCode) {
                         const { error } = await supabaseClient.from('projects').update(payload).eq('code', existingCode);
                         if (error) throw error;
-                        const idx = this.data.projects.findIndex(p => p.code === existingCode);
-                        if (idx >= 0) this.data.projects[idx] = { ...this.data.projects[idx], ...payload };
                     } else {
-                        const { error } = await supabaseClient.from('projects').insert([{ ...payload, createdBy: this.currentUser, createdAt: new Date().toISOString() }]);
+                        const { error } = await supabaseClient.from('projects').insert([{ ...payload, active, createdBy: this.currentUser, createdAt: new Date().toISOString() }]);
                         if (error) throw error;
-                        this.data.projects.push(payload);
                     }
+                    await this._reloadProjects();
                     const why = reason || (existingCode ? '' : 'New project');
                     if (why) { try { await supabaseClient.rpc('note_project_change', { p_code: code, p_reason: why }); } catch (e) { console.warn('Reason not saved', e); } }
                     await this._logAudit('projects', code, existingCode ? 'updated' : 'created', `${existingCode?'Updated':'Created'} by ${this.currentUser}. Budget: ₦${budget.toLocaleString()}${reason ? '. Reason: ' + reason : ''}`);
