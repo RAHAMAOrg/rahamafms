@@ -1313,6 +1313,51 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
                 } catch (e) { return '*'; }
             },
 
+            // After a decision: read back only what was decided, show the next screen, and refresh the rest behind it
+            async _afterDecision(table, refs) {
+                const key = { concept_notes: 'conceptNotes', payments: 'payments', retirements: 'retirements' }[table], want = [].concat(refs);
+                let ok = false;
+                try {
+                    const { data, error } = await supabaseClient.from(table).select(await this._lightCols(table)).in('refNumber', want);
+                    if (!error && data) {
+                        const got = new Map(data.map(x => [x.refNumber, x]));
+                        this.data[key] = this.data[key].filter(x => !want.includes(x.refNumber) || got.has(x.refNumber)).map(x => got.has(x.refNumber) ? { ...x, ...got.get(x.refNumber) } : x);
+                        this.clearCache(); ok = true;
+                    }
+                } catch (e) { /* full load below */ }
+                if (!ok) await this.loadData(); else this._refreshBehind();
+                this.showView('approvals');
+            },
+            async _refreshBehind() {
+                if (this._refreshing) { this._refreshAgain = true; return; }
+                this._refreshing = true;
+                try {
+                    const KEYS = ['conceptNotes', 'payments', 'retirements'], id = x => x.id || x.refNumber;
+                    const was = {}; KEYS.forEach(k => was[k] = new Map(this.data[k].map(x => [id(x), { ...x }])));
+                    const waiting = () => KEYS.map(k => this.data[k].map(x => x.refNumber + x.status + (x.currentApprover || '')).sort().join()).join('|'), before = waiting();
+                    // The load fills a copy, so nobody ever sees a half-filled list
+                    const copy = Object.create(this); let failed = false;
+                    copy.data = { ...this.data }; copy.renderDashboard = () => {}; copy.renderNotificationBadge = () => {}; copy._loadFailed = () => { failed = true; };
+                    await copy.loadData();
+                    // A dropped connection gives short lists, not an error: keep what is on screen
+                    if (failed || KEYS.some(k => copy.data[k].length < this.data[k].length * 0.6)) return;
+                    KEYS.forEach(k => {
+                        // Anything changed or added here while it was loading is newer than what was loaded: keep it
+                        const mine = this.data[k].filter(x => { const o = was[k].get(id(x)); return !o || Object.keys(x).some(f => x[f] !== o[f]); });
+                        const m = new Map(copy.data[k].map(x => [id(x), x])); mine.forEach(x => m.set(id(x), x));
+                        copy.data[k] = [...m.values()];
+                    });
+                    const { data, renderDashboard, renderNotificationBadge, _loadFailed, _navCur, ...rest } = Object.fromEntries(Object.entries(copy));
+                    Object.assign(this, rest); this.data = data;
+                    this.clearCache(); this.renderNotificationBadge();
+                    const at = this._navCur, busy = document.querySelector('.ui-ov, .modal.active, #signaturePadModal') || /^(INPUT|TEXTAREA|SELECT)$/.test((document.activeElement || {}).tagName || '');
+                    if (before !== waiting() && at && !at.detail && at.view === 'approvals' && this._curView === 'approvals' && !busy) {
+                        const y = window.scrollY; await this.renderApprovals(document.getElementById('mainContent')); window.scrollTo(0, y);
+                    }
+                } catch (e) { console.warn('Background refresh failed', e); }
+                finally { this._refreshing = false; if (this._refreshAgain) { this._refreshAgain = false; this._refreshBehind(); } }
+            },
+
             async loadData() {
                 // These used to load one after another; they don't depend on each other.
                 const _safe = q => Promise.resolve(q).then(r => r || { data: null }, () => ({ data: null }));
@@ -1516,21 +1561,11 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
                         ].filter(Boolean);
                         const uniqueCNRefs = [...new Set(allFinanceCNRefs)];
                         if (uniqueCNRefs.length > 0) {
-                            const { data: linkedCNs } = await supabaseClient.from('concept_notes').select(cnCols).in('refNumber', uniqueCNRefs);
-                            if (linkedCNs) {
-                                const cMap = new Map();
-                                [...this.data.conceptNotes, ...linkedCNs].forEach(c => cMap.set(c.refNumber, c));
-                                this.data.conceptNotes = Array.from(cMap.values());
-                            }
-                        }
-                        const pendingPaymentRefs = this.data.payments.filter(p => ['procurement_review','pending','reviewed','finance_approved'].includes(p.status) && p.conceptNoteRef).map(p => p.conceptNoteRef);
-                        if (pendingPaymentRefs.length > 0) {
-                            const { data: linkedCNs } = await supabaseClient.from('concept_notes').select(cnCols).in('refNumber', pendingPaymentRefs);
-                            if (linkedCNs) {
-                                const cMap = new Map();
-                                [...this.data.conceptNotes, ...linkedCNs].forEach(c => cMap.set(c.refNumber, c));
-                                this.data.conceptNotes = Array.from(cMap.values());
-                            }
+                            const parts = []; for (let i = 0; i < uniqueCNRefs.length; i += 100) parts.push(uniqueCNRefs.slice(i, i + 100));
+                            const got = (await Promise.all(parts.map(c => supabaseClient.from('concept_notes').select(cnCols).in('refNumber', c)))).flatMap(r => r.data || []);
+                            const cMap = new Map();
+                            [...this.data.conceptNotes, ...got].forEach(c => cMap.set(c.refNumber, c));
+                            this.data.conceptNotes = Array.from(cMap.values());
                         }
                     }
                     const { data: notifs } = await supabaseClient.from('notifications').select('*').eq('recipientName', this.currentUser).eq('isRead', false).order('createdAt', { ascending: false });
@@ -1543,6 +1578,7 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
                     }
                 } catch (error) {
                     console.error('Data load error:', error);
+                    if (this._loadFailed) { this._loadFailed(); return; }
                     if (this.data.conceptNotes.length === 0) alert('Error loading data. Please refresh the page.');
                 }
             },
@@ -1681,12 +1717,12 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
                         for (const pu of Object.entries(this.data.roles || {}).filter(([, r]) => r === 'procurement').map(([n]) => n))
                             await this.createNotification(pu, `Card payment ${refNumber} (₦${payment.amount.toLocaleString()}) authorised. Pay online with the RAHAMA card, then attach the e-receipt on the PO.`, 'success', refNumber);
                     }
-                    await supabaseClient.from('document_signatures').insert([{
+                    await Promise.all([supabaseClient.from('document_signatures').insert([{
                         docRef: refNumber, docType: 'payment', relatedRef: payment.conceptNoteRef || refNumber,
                         signerName: this.currentUser, signerRole: `finance_${stage}`, signatureData: sigData, signedAt: now,
                         pageContext: `payment_${stage}`
-                    }]);
-                    await this._logAudit('payments', refNumber, `payment_${stage}ed`, `${this._financeStageLabel(stage)} by ${this.currentUser} (Finance ${stage}). Amount: ₦${payment.amount.toLocaleString()}. Staff: ${payment.staffName}.`);
+                    }]),
+                        this._logAudit('payments', refNumber, `payment_${stage}ed`, `${this._financeStageLabel(stage)} by ${this.currentUser} (Finance ${stage}). Amount: ₦${payment.amount.toLocaleString()}. Staff: ${payment.staffName}.`)]);
                     if (stage === 'authorizer') {
                         await this.createNotification(payment.staffName, `Your payment of ₦${payment.amount.toLocaleString()} (${refNumber}) has been processed!`, 'success', refNumber);
                         alert(`Payment of ₦${payment.amount.toLocaleString()} authorized and processed successfully!`);
@@ -1697,7 +1733,7 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
                         }
                         alert(`Payment ${this._financeStageLabel(stage).toLowerCase()}d. ${nextOfficers.length ? nextOfficers.join(' and ') + ' have been notified.' : ''}`);
                     }
-                    await this.loadData(); this.showView('approvals');
+                    await this._afterDecision('payments', refNumber);
                 } catch (error) { console.error('Finance stage error:', error); alert('Error processing: ' + error.message); }
             },
             // The database can refuse a change quietly (no error, nothing saved). Check that the record really moved before saying so.
@@ -1748,12 +1784,12 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
                         });
                     }
                     await this._saveFinanceStep('retirements', refNumber, retirement.status, updates);
-                    await supabaseClient.from('document_signatures').insert([{
+                    await Promise.all([supabaseClient.from('document_signatures').insert([{
                         docRef: refNumber, docType: 'retirement', relatedRef: retirement.paymentRef || refNumber,
                         signerName: this.currentUser, signerRole: `finance_${stage}`, signatureData: sigData, signedAt: now,
                         pageContext: `retirement_${stage}`
-                    }]);
-                    await this._logAudit('retirements', refNumber, `retirement_${stage}ed`, `${this._financeStageLabel(stage)} by ${this.currentUser} (Finance ${stage}). Staff: ${retirement.staffName}. Amount spent: ₦${Number(retirement.actualSpent||0).toLocaleString()}.`);
+                    }]),
+                        this._logAudit('retirements', refNumber, `retirement_${stage}ed`, `${this._financeStageLabel(stage)} by ${this.currentUser} (Finance ${stage}). Staff: ${retirement.staffName}. Amount spent: ₦${Number(retirement.actualSpent||0).toLocaleString()}.`)]);
                     if (stage === 'authorizer') {
                         await this.createNotification(retirement.staffName, `Your retirement ${refNumber} has been approved by Finance.`, 'success', retirement.paymentRef || refNumber);
                         alert('Retirement authorized and approved successfully!');
@@ -1764,7 +1800,7 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
                         }
                         alert(`Retirement ${this._financeStageLabel(stage).toLowerCase()}d. ${nextOfficers.length ? nextOfficers.join(' and ') + ' have been notified.' : ''}`);
                     }
-                    await this.loadData(); this.showView('approvals');
+                    await this._afterDecision('retirements', refNumber);
                 } catch (error) { console.error('Finance stage error:', error); alert('Error processing: ' + error.message); }
             },
             getMyConceptNotes() { if (!this.cache.myConceptNotes) this.cache.myConceptNotes = this.data.conceptNotes.filter(cn => cn.staffName === this.currentUser); return this.cache.myConceptNotes; },
@@ -3801,8 +3837,7 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
                         'success', refNumber);
                     this.clearCache();
                     alert(`Clearance granted (${risk} risk).\n\n${cn.requiresProcurement === 'yes' ? 'Sent to Procurement.' : 'Staff can now request payment.'}`);
-                    await this.loadData();
-                    this.showView('approvals');
+                    await this._afterDecision('concept_notes', refNumber);
                 } catch(e) {
                     alert('Error saving clearance: ' + e.message);
                 } finally {
@@ -3834,8 +3869,7 @@ select:not(:disabled):not([style*="background"]){background-color:#FFFFFF}
                         'error', refNumber);
                     this.clearCache();
                     alert('Clearance denied. The concept note is now closed.');
-                    await this.loadData();
-                    this.showView('approvals');
+                    await this._afterDecision('concept_notes', refNumber);
                 } catch(e) { alert('Error: ' + e.message); }
             },
 
@@ -5592,7 +5626,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                         const procUsers = Object.entries(this.data.roles).filter(([,r]) => r === 'procurement').map(([n]) => n);
                         for (const p of procUsers) { await this.createNotification(p, `Concept note ${refNumber} has been sent to Procurement for processing.`, 'info', refNumber); }
                     }
-                    alert('Concept note processed successfully!'); await this.loadData(); this.showView('approvals');
+                    alert('Concept note processed successfully!'); await this._afterDecision('concept_notes', refNumber);
                 } catch (error) { console.error('Approval error:', error); alert('Error processing concept note: ' + error.message); }
             },
             
@@ -5721,7 +5755,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 await this._logAudit('concept_notes', refNumber, 'returned_by_approver', `Sent back to staff by ${this.currentUser}: ${reason.trim()}`);
                 if (cn) await this.createNotification(cn.staffName, `${this.currentUser} sent back your concept note ${refNumber} for correction: "${reason.trim()}". Open your dashboard to edit and resubmit.`, 'warning', refNumber);
                 alert('Sent back to the staff member for correction.');
-                await this.loadData(); this.showView('approvals');
+                await this._afterDecision('concept_notes', refNumber);
             },
             async staffTakeBackCN(refNumber) {
                 if (!(await uiConfirm('Take ' + refNumber + ' back to edit?\n\nIt leaves the approver\'s list until you resubmit it.'))) return;
@@ -5819,7 +5853,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 await this._logAudit('concept_notes', refNumber, 'returned_by_procurement', `Returned to staff by ${this.currentUser}: ${reason.trim()}`);
                 if (cn) await this.createNotification(cn.staffName, `Procurement returned your concept note ${refNumber} for correction: "${reason.trim()}". Open your dashboard to edit and resubmit.`, 'warning', refNumber);
                 alert('Returned to the staff member for correction.');
-                await this.loadData(); this.showView('approvals');
+                await this._afterDecision('concept_notes', refNumber);
             },
             async procurementReferCN(refNumber) {
                 const cn = this.data.conceptNotes.find(c => c.refNumber === refNumber);
@@ -5832,7 +5866,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     await this.createNotification(n, `Procurement referred concept note ${refNumber}${cn ? ' (' + cn.staffName + ')' : ''} back to you: "${reason.trim()}". Approve again or reject.`, 'warning', refNumber);
                 if (cn) await this.createNotification(cn.staffName, `Procurement referred your concept note ${refNumber} back to the ${target === 'ed' ? 'ED' : 'Budget Owner'}: "${reason.trim()}".`, 'info', refNumber);
                 alert(`Referred to the ${target === 'ed' ? 'ED' : 'Budget Owner'}.`);
-                await this.loadData(); this.showView('approvals');
+                await this._afterDecision('concept_notes', refNumber);
             },
             // Retirements Procurement owes: due 14 days after payment, escalated at 30.
             // Shown to Procurement, Budget Owner, ED and Finance (view procurement_retirements_due).
@@ -6011,7 +6045,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 if (error) { alert('Could not close it: ' + error.message); return; }
                 await this._logAudit('concept_notes', refNumber, 'closed', `Closed by ${this.currentUser}: ${reason.trim()}`);
                 alert('Concept note closed.');
-                await this.loadData(); this.showView('approvals');
+                await this._afterDecision('concept_notes', refNumber);
             },
 
             async rejectConceptNote(refNumber) {
@@ -6023,7 +6057,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     if (error) throw error;
                     await this._logAudit('concept_notes', refNumber, 'rejected', `Rejected by ${this.currentUser}. Staff: ${cn.staffName}. Amount: ₦${Number(cn.estimatedCost).toLocaleString()}. Reason: ${reason}`);
                     await this.createNotification(cn.staffName, `Your concept note ${refNumber} was rejected: "${reason}"`, 'danger', refNumber);
-                    await this.loadData(); alert('Concept note rejected.'); this.showView('approvals');
+                    alert('Concept note rejected.'); await this._afterDecision('concept_notes', refNumber);
                 } catch (error) { console.error('Reject error:', error); alert('Error rejecting concept note: ' + error.message); }
             },
             
@@ -7893,7 +7927,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                         alert('Payment rejected.');
                     }
 
-                    await this.loadData(); this.showView('approvals');
+                    await this._afterDecision('payments', refNumber);
                 } catch (error) { console.error('Reject error:', error); alert('Error rejecting payment: ' + error.message); }
             },
             
@@ -7909,7 +7943,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     await this._logAudit('retirements', refNumber, 'retirement_rejected', `Rejected by ${this.currentUser}. Staff: ${retirement?.staffName||'N/A'}. Amount spent: ₦${Number(retirement?.actualSpent||0).toLocaleString()}. Reason: ${reason}. Payment ref: ${retirement?.paymentRef||'N/A'}.`);
                     // Notify the staff member
                     if (retirement) await this.createNotification(retirement.staffName, `Your retirement ${refNumber} was rejected: "${reason}". Please resubmit with corrections.`, 'danger', retirement.paymentRef || refNumber);
-                    alert('Retirement rejected.'); await this.loadData(); this.showView('approvals');
+                    alert('Retirement rejected.'); await this._afterDecision('retirements', refNumber);
                 } catch (error) { console.error('Reject error:', error); alert('Error rejecting retirement: ' + error.message); }
             },
             
@@ -10956,7 +10990,7 @@ ${ppSection}
                     if (final) await this.createNotification(done[0].staffName, `Your ${done.length} retirement${done.length > 1 ? 's' : ''} (${this._money(done.reduce((s, r) => s + Number(r.actualSpent || 0), 0))}) ${done.length > 1 ? 'have' : 'has'} been approved by Finance.`, 'success', done[0].paymentRef);
                     else for (const off of this._financeOfficersForStage('authorizer')) await this.createNotification(off, `${done.length} retirements submitted together have been reviewed and are awaiting your final approval.`, 'info', done[0].paymentRef);
                     alert(`${done.length} retirement${done.length > 1 ? 's' : ''} ${final ? 'approved' : 'reviewed'}.${done.length < refs.length ? ' ' + (refs.length - done.length) + ' had already moved on.' : ''}`);
-                    await this.loadData(); this.showView('approvals');
+                    await this._afterDecision('retirements', refs);
                 } catch (e) { alert('Error processing: ' + (e.message || e)); }
             },
             // ───────────── Dossier: fuller note, and the plan as an annex ─────────────
@@ -14104,8 +14138,7 @@ ${this._dcPrint(cn, _gv2 && _gv2.name)}
                     if (li !== -1) Object.assign(this.data.conceptNotes[li], { quoteExceptionStatus: 'pending', quoteExceptionReason: why, quoteExceptionRequestedBy: this.currentUser });
                     this.clearCache();
                     alert('Sent to the ED.\n\nYou can still enter the quotes you do have — the PO can be raised once the exception is approved.');
-                    await this.loadData();
-                    this.showView('approvals');
+                    await this._afterDecision('concept_notes', refNumber);
                 } catch(e) { alert('Error: ' + e.message); }
             },
 
@@ -14156,8 +14189,7 @@ ${this._dcPrint(cn, _gv2 && _gv2.name)}
                     alert('Exception declined.');
                 }
                 this.clearCache();
-                await this.loadData();
-                this.showView('approvals');
+                await this._afterDecision('concept_notes', refNumber);
             },
 
             // ── PO amendment ──────────────────────────────────────────────
@@ -15467,8 +15499,13 @@ ${this._dcPrint(cn, _gv2 && _gv2.name)}
                 }
             },
 
+            // Sent in the background so nobody waits for them; closing the page while one is still going asks first
             async createNotification(recipientName, message, type, refNumber) {
-                await supabaseClient.from('notifications').insert([{ recipientName, message, type, refNumber, isRead: false, createdAt: new Date().toISOString() }]);
+                if (!this._notesOut) { this._notesOut = new Set(); window.addEventListener('beforeunload', e => { if (this._notesOut.size) { e.preventDefault(); e.returnValue = ''; } }); }
+                const p = Promise.resolve(supabaseClient.from('notifications').insert([{ recipientName, message, type, refNumber, isRead: false, createdAt: new Date().toISOString() }]))
+                    .then(r => { if (r && r.error) console.warn('Notification not sent:', r.error.message); }, e => console.warn('Notification not sent:', e.message))
+                    .finally(() => this._notesOut.delete(p));
+                this._notesOut.add(p);
             },
 
             _addVendorBlock() {
