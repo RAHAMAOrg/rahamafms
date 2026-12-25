@@ -1385,10 +1385,21 @@ button,input,select,textarea{font-family:inherit}
                 finally { this._refreshing = false; if (this._refreshAgain) { this._refreshAgain = false; this._refreshBehind(); } }
             },
 
+            // Payroll has no concept note or payment record, so its project totals are loaded on their own
+            // (totals only, no names). null = this person may not see payroll, or the database step was not run.
+            async _loadPayrollTotals() {
+                if (this.getUserRole() === 'staff') { this.data.payrollTotals = null; return; }
+                try { const { data, error } = await supabaseClient.rpc('payroll_project_totals'); this.data.payrollTotals = !error && Array.isArray(data) ? data : null; } catch (e) { this.data.payrollTotals = null; }
+            },
+            _payrollRows(status) { return (this.data.payrollTotals || []).filter(x => !status || x.status === status); },
+            _payrollSum(code, status, keep) { return this._payrollRows(status).filter(x => (!code || x.code === code) && (!keep || keep(x))).reduce((t, x) => t + Number(x.amount || 0), 0); },
+            // The same rows shaped like payments, for charts and totals only
+            _payrollPaid() { return this._payrollRows('paid').map(x => ({ status: 'paid', payroll: true, refNumber: x.ref, projectCode: x.code, amount: Number(x.amount || 0), paidDate: x.date || x.month })); },
+            _payrollNote() { return this.data.payrollTotals ? 'Spending includes staff payroll.' : 'Staff payroll is not included in these figures.'; },
             async loadData() {
                 // These used to load one after another; they don't depend on each other.
                 const _safe = q => Promise.resolve(q).then(r => r || { data: null }, () => ({ data: null }));
-                const poRoundsP = this._loadPoRounds();
+                const poRoundsP = this._loadPoRounds(), payrollP = this._loadPayrollTotals();
                 const projectsP = _safe(supabaseClient.from('projects').select('*').order('code'));
                 const rolesP = _safe(supabaseClient.from('user_roles').select('*'));
                 try {
@@ -1396,7 +1407,7 @@ button,input,select,textarea{font-family:inherit}
                     // every login). Screens that show a signature fetch the record fresh.
                     const [cnCols, payCols, retCols] = await Promise.all([
                         this._lightCols('concept_notes'), this._lightCols('payments'), this._lightCols('retirements')]);
-                    await poRoundsP;
+                    await poRoundsP; await payrollP;
                     // Load projects from DB (falls back to hardcoded if table doesn't exist)
                     try {
                         const { data: dbProjects } = await projectsP;
@@ -2905,10 +2916,10 @@ button,input,select,textarea{font-family:inherit}
                 const projs = (this.data.projects || []).map(pr => this._dashProjectFigures(pr)).filter(b => b.budget > 0);
                 const tb = projs.reduce((s, b) => s + b.budget, 0), tc = projs.reduce((s, b) => s + b.committed, 0);
                 return `<div class="kpis">
-                    ${this._dashKpi('money', 'Paid this quarter', this._nairaFull(sum(pays.filter(p => p.paidDate && new Date(p.paidDate) >= q0))), qn)}
+                    ${this._dashKpi('money', 'Paid this quarter', this._nairaFull(sum([...pays, ...this._payrollPaid()].filter(p => p.paidDate && new Date(p.paidDate) >= q0))), qn)}
                     ${this._dashSeesBudget()
                         ? this._dashKpi('pie', 'Budget used', tb ? Math.round(tc / tb * 100) + '%' : '—', tb ? this._nairaFull(tc) + ' of ' + this._nairaFull(tb) : 'No budgets set', tb && tc / tb >= 0.9 ? 'warn' : '', "document.getElementById('dashBudget')?.scrollIntoView({behavior:'smooth'})")
-                        : this._dashKpi('payment', 'Total paid', this._nairaFull(sum(pays)), pays.length.toLocaleString() + ' payments')}
+                        : this._dashKpi('payment', 'Total paid', this._nairaFull(sum([...pays, ...this._payrollPaid()])), pays.length.toLocaleString() + ' payments')}
                     ${this._dashKpi('inbox', 'Waiting for you', '<span id="dashQueueTotal">…</span>', 'Open My Approvals', '', "app._nextMode=null;app.showView('approvals')")}
                     ${this._dashKpi('retirement', 'Advances not retired', this._nairaFull(sum(adv)), adv.length + ' advance' + (adv.length === 1 ? '' : 's') + this._dashCompliance(), adv.length ? 'warn' : '', "app._dashOverdueList(false)")}
                 </div>`;
@@ -2978,6 +2989,7 @@ button,input,select,textarea{font-family:inherit}
                 let committed = 0, paid = 0;
                 const paidPart = c => (this.data.payments || []).filter(p => p.conceptNoteRef === c.refNumber && p.status === 'paid').reduce((t, p) => t + this._partOf(this._splitOf(c) && p.projectCode ? p : c, pr.code, p.amount), 0);
                 cns.forEach(c => { const pd = paidPart(c); paid += pd; committed += c.status === 'closed' ? pd : Math.max(this._partOf(c, pr.code, c.estimatedCost), pd); });
+                const prPaid = this._payrollSum(pr.code, 'paid'); paid += prPaid; committed += prPaid + this._payrollSum(pr.code, 'approved');
                 const budget = Number(pr.budget || 0);
                 return { code: pr.code, name: pr.name, budget, committed, paid, held: Math.max(0, committed - paid), left: budget - committed };
             },
@@ -3179,7 +3191,7 @@ button,input,select,textarea{font-family:inherit}
             // Your own items (returned, retirements due) and unread notifications: shown to everyone
             // Spending by cost type (paid this year), by the cost type of each payment's concept note.
             // Colours follow the Expense Tracker: green, gold, red; grey for not classified.
-            _DONUT: [['programme_activity', 'Programme', '#2d7a52', 'Programme activity'], ['programme_support', 'Support', '#D9A21B', 'Programme support'], ['administration', 'Admin', '#C4432A', 'Administration and overhead'], ['', 'Unclassified', '#C9D3CD', 'Not classified']],
+            _DONUT: [['programme_activity', 'Programme', '#2d7a52', 'Programme activity'], ['programme_support', 'Support', '#D9A21B', 'Programme support'], ['administration', 'Admin', '#C4432A', 'Administration and overhead'], ['payroll', 'Salaries', '#5B7FA6', 'Staff salaries (payroll)'], ['', 'Unclassified', '#C9D3CD', 'Not classified']],
             _dashDonutHtml() {
                 const y0 = new Date(new Date().getFullYear(), 0, 1);
                 const pays = (this.data.payments || []).filter(p => p.status === 'paid' && p.paidDate && new Date(p.paidDate) >= y0);
@@ -3198,6 +3210,7 @@ button,input,select,textarea{font-family:inherit}
                 }
                 const tot = {}; let all = 0;
                 pays.forEach(p => { const k = this._cnClass[p.conceptNoteRef] || ''; const key = this._DONUT.some(d => d[0] === k) ? k : ''; tot[key] = (tot[key] || 0) + Number(p.amount || 0); all += Number(p.amount || 0); });
+                { const pr = this._payrollPaid().filter(p => new Date(p.paidDate) >= y0).reduce((t, p) => t + p.amount, 0); if (pr) { tot.payroll = pr; all += pr; } }
                 if (!all) return '<div class="w-empty">' + this._icon('pie') + '<span>No payments yet this year.</span></div>';
                 const R = 70, C = 2 * Math.PI * R; let off = 0;
                 const segs = this._DONUT.map(([k, short, col, long]) => ({ short, col, long, v: tot[k] || 0 })).filter(d => d.v > 0);
@@ -3290,7 +3303,7 @@ button,input,select,textarea{font-family:inherit}
                     <section class="dbox" id="dashAttnBox"><h3>Needs attention</h3><div class="dbox-in" id="dashAttn">${this._dashAttention()}</div></section>
                     <section class="dbox"><h3>This quarter</h3><div class="dbox-in flat">${this._dashKpis(myConceptNotes, myPayments, unretiredPayments, overdueRetirements)}</div></section>
                     <div class="dash-grid">
-                        <section class="dbox"><h3>${seesBudget ? 'Spending, all projects' : 'Payments, all projects'} <span class="h-note">last 6 months</span></h3><div class="dbox-in pad">${this._dashTrend(this.data.payments)}</div></section>
+                        <section class="dbox"><h3>${seesBudget ? 'Spending, all projects' : 'Payments, all projects'} <span class="h-note">last 6 months</span></h3><div class="dbox-in pad">${this._dashTrend([...(this.data.payments || []), ...this._payrollPaid()])}</div></section>
                         ${seesBudget ? `<section class="dbox"><h3>Spending by cost type <span class="h-note">paid, this year</span></h3><div class="dbox-in pad"><div id="dashDonut" class="donut-wrap">${this._dashDonutHtml()}</div></div></section>`
                                      : `<section class="dbox"><h3>Recent payments</h3><div class="dbox-in pad">${this._dashRecent(true)}</div></section>`}
                     </div>` : `
@@ -8048,13 +8061,14 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 const selProjObj = this._allProjects().find(p => p.code === selProj);
 
                 const paidPayments = scopedPayments.filter(p => p.status === 'paid');
-                const yearPaid = paidPayments.filter(inYear), totalSpent = yearPaid.reduce((s,p) => s + (selProj ? this._partOf(p, selProj, p.amount) : Number(p.amount || 0)), 0);
+                const prYear = x => !Y || String(x.date || x.month || '').slice(0, 4) === Y, prSpent = this._payrollSum(selProj, 'paid', prYear);
+                const yearPaid = paidPayments.filter(inYear), totalSpent = yearPaid.reduce((s,p) => s + (selProj ? this._partOf(p, selProj, p.amount) : Number(p.amount || 0)), 0) + prSpent;
                 const totalBudget = scopedProjects.reduce((s,p) => s+p.budget, 0);
 
                 const projectStats = scopedProjects.map(project => {
-                    const spent = paidPayments.reduce((s,p) => s + this._partOf(p, project.code, p.amount), 0);
-                    const spentYear = yearPaid.reduce((s,p) => s + this._partOf(p, project.code, p.amount), 0);
-                    const committed = allPayments.filter(p => ['procurement_review', 'pending'].includes(p.status)).reduce((s,p) => s + this._partOf(p, project.code, p.amount), 0);
+                    const spent = paidPayments.reduce((s,p) => s + this._partOf(p, project.code, p.amount), 0) + this._payrollSum(project.code, 'paid');
+                    const spentYear = yearPaid.reduce((s,p) => s + this._partOf(p, project.code, p.amount), 0) + this._payrollSum(project.code, 'paid', prYear);
+                    const committed = allPayments.filter(p => ['procurement_review', 'pending'].includes(p.status)).reduce((s,p) => s + this._partOf(p, project.code, p.amount), 0) + this._payrollSum(project.code, 'approved');
                     const remaining = project.budget - spent;
                     const available = project.budget - spent - committed;
                     const percentUsed = project.budget > 0 ? Math.min((spent / project.budget * 100), 100).toFixed(1) : '0.0';
@@ -8098,7 +8112,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     <div data-rpane="budget">
                         <div class="rpt-cards">
                             <div class="rpt-card"><span>Total budget</span><b>${_n(totalBudget)}</b><small>${selProj ? escHtml(selProj + (selProjObj ? ' — ' + selProjObj.name : '')) : scopedProjects.length + ' project' + (scopedProjects.length === 1 ? '' : 's') + (Y ? ' in ' + Y : '')}</small></div>
-                            <div class="rpt-card"><span>Spent ${Y ? 'in ' + Y : '(paid)'}</span><b>${_n(totalSpent)}</b><small>${yearPaid.length} payments${Y ? ' · ' + _n(totToDate) + ' to date' : ''}</small></div>
+                            <div class="rpt-card"><span>Spent ${Y ? 'in ' + Y : '(paid)'}</span><b>${_n(totalSpent)}</b><small>${yearPaid.length} payments${prSpent ? ' + payroll ' + _n(prSpent) : ''}${Y ? ' · ' + _n(totToDate) + ' to date' : ''}</small></div>
                             <div class="rpt-card"><span>Committed (pending)</span><b>${_n(totCommitted)}</b><small>Requested, not yet paid</small></div>
                             <div class="rpt-card"><span>Available</span><b style="color:${left < 0 ? '#B42318' : 'inherit'};">${_n(left)}</b><small>On open projects, after all spending to date</small></div>
                         </div>
@@ -8139,7 +8153,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                         <td style="color:${vTone.c};font-weight:700;white-space:nowrap;">${vTone.t}<div style="font-size:11px;font-weight:600;">${vTone.l}</div></td>
                     </tr>`; }).join('')}
                     </tbody></table></div>
-                    <p style="font-size:11px;color:var(--text-muted);margin-top:8px;">The vertical marker shows how far through the grant period each project is. Variance is spend minus elapsed time — negative means underspending, which is the usual donor risk.</p>
+                    <p style="font-size:11px;color:var(--text-muted);margin-top:8px;">The vertical marker shows how far through the grant period each project is. Variance is spend minus elapsed time — negative means underspending, which is the usual donor risk. ${this._payrollNote()}</p>
                     <div id="projMoney"></div>
 
                     </div>
@@ -8627,13 +8641,14 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 const allCN  = this.data.conceptNotes;
 
                 const qPaid = allPay.filter(p => p.status==='paid' && p.paidDate && new Date(p.paidDate) >= qtrStart);
+                const inQ = x => new Date(x.date || x.month) >= qtrStart, qPr = this._payrollSum('', 'paid', inQ);
                 const qCNs  = allCN.filter(c => c.submittedDate && new Date(c.submittedDate) >= qtrStart);
                 const qRets = allRet.filter(r => r.status==='approved' && r.approvedDate && new Date(r.approvedDate) >= qtrStart);
                 const unretired = allPay.filter(p => p.status==='paid' && p.payMode !== 'vehicle' && !allRet.find(r=>r.paymentRef===p.refNumber));
 
                 const byProject = this._allProjects().filter(p => this._projInYear(p, String(now.getFullYear()))).map(proj => {
-                    const paid = qPaid.reduce((s,p)=>s+this._partOf(p, proj.code, p.amount),0);
-                    const allTimePaid = allPay.filter(p=>p.status==='paid').reduce((s,p)=>s+this._partOf(p, proj.code, p.amount),0);
+                    const paid = qPaid.reduce((s,p)=>s+this._partOf(p, proj.code, p.amount),0) + this._payrollSum(proj.code, 'paid', inQ);
+                    const allTimePaid = allPay.filter(p=>p.status==='paid').reduce((s,p)=>s+this._partOf(p, proj.code, p.amount),0) + this._payrollSum(proj.code, 'paid');
                     return { ...proj, qPaid: paid, allTimePaid, remaining: proj.budget - allTimePaid };
                 }).filter(p => p.qPaid > 0 || p.allTimePaid > 0);
 
@@ -8646,12 +8661,13 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     <button onclick="window.print()" class="btn btn-primary">🖨 Print / Save PDF</button>
                 </div>
                 <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:32px;">
-                    <div class="stat-card warning"><h3>Q${qtr} Disbursed</h3><div class="stat-value">${fmtNaira(qPaid.reduce((s,p)=>s+(p.amount||0),0))}</div><div class="stat-label">${qPaid.length} payments</div></div>
+                    <div class="stat-card warning"><h3>Q${qtr} Disbursed</h3><div class="stat-value">${fmtNaira(qPaid.reduce((s,p)=>s+(p.amount||0),0) + qPr)}</div><div class="stat-label">${qPaid.length} payments${qPr ? ' + payroll' : ''}</div></div>
                     <div class="stat-card"><h3>CNs Submitted</h3><div class="stat-value">${qCNs.length}</div><div class="stat-label">This quarter</div></div>
                     <div class="stat-card success"><h3>Retirements</h3><div class="stat-value">${qRets.length}</div><div class="stat-label">Approved this quarter</div></div>
                     <div class="stat-card danger"><h3>Outstanding Advances</h3><div class="stat-value">${unretired.length}</div><div class="stat-label">₦${unretired.reduce((s,p)=>s+(p.amount||0),0).toLocaleString()} unretired</div></div>
                 </div>
                 <h3 style="margin-bottom:12px;font-family:'Plus Jakarta Sans', sans-serif;">Project Expenditure Summary</h3>
+                <p style="font-size:12px;color:var(--text-muted);margin:-6px 0 12px;">${this._payrollNote()}</p>
                 <table style="width:100%;border-collapse:collapse;margin-bottom:32px;">
                     <thead><tr style="background:var(--primary);color:#fff;font-size:12px;">
                         <th style="padding:10px 12px;text-align:left;">Project</th>
@@ -9034,6 +9050,14 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
         ].map(csvEscape).join(',')));
     });
 
+    // payroll: one row for each project it was charged to (project totals only)
+    await app._loadPayrollTotals();
+    const prRows = app._payrollRows().filter(x => { const ts = new Date(x.date || x.month).getTime(); return !(fromTs && ts < fromTs) && !(toTs && ts > toTs); });
+    prRows.forEach(x => { const r = Array(headers.length).fill('');
+        r[0] = x.ref; r[1] = x.status === 'paid' ? '11. Complete — payroll, no retirement needed' : '8. Payroll approved — not yet paid'; r[2] = x.code; r[3] = 'Staff payroll'; r[4] = x.title || 'Payroll'; r[5] = Number(x.amount);
+        r[18] = x.ref; r[19] = Number(x.amount); r[20] = x.status; r[24] = x.date ? fmt(x.date) : ''; r[26] = 'not needed'; csv.push(r.map(csvEscape).join(',')); });
+    if (!app.data.payrollTotals) csv.push(csvEscape('Staff payroll is not included in this report.'));
+
     const blob = new Blob([csv.join('\n')], { type: 'text/csv' });
     const url = window.URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -9041,7 +9065,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
     link.href = url; link.download = `rahama_pipeline_report_${fileTag}.csv`;
     document.body.appendChild(link); link.click(); document.body.removeChild(link);
     window.URL.revokeObjectURL(url);
-    alert(`Report downloaded.\n\nPeriod: ${periodLabel}\nBasis: ${basisLbl}\nRecords: ${inScope.length}`);
+    alert(`Report downloaded.\n\nPeriod: ${periodLabel}\nBasis: ${basisLbl}\nRecords: ${inScope.length}${prRows.length ? ' + ' + prRows.length + ' payroll' : ''}`);
 },
 
             exportRetirementReport() {
