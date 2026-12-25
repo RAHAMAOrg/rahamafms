@@ -1764,6 +1764,256 @@
                     return data;
                 } catch (e) { return null; }
             },
+            // ── A concept note shared between projects ──
+            // projectSplit: [{project_code, budget_line, line_name, amount}], first line = main project.
+            // Payments carry a copy put there by the database.
+            _splitOf(x) {
+                let v = x && x.projectSplit; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } }
+                return Array.isArray(v) && v.length > 1 ? v : null;
+            },
+            _splitFraction(x, code) {
+                const S = this._splitOf(x); if (!S) return x && x.projectCode === code ? 1 : 0;
+                const t = S.reduce((n, e) => n + Number(e.amount || 0), 0);
+                return t ? S.filter(e => e.project_code === code).reduce((n, e) => n + Number(e.amount || 0), 0) / t : 0;
+            },
+            // One project's part of an amount on this note or payment (the full amount when it is not shared)
+            _partOf(x, code, amount) { const f = this._splitFraction(x, code); return f === 1 ? Number(amount || 0) : Math.round(Number(amount || 0) * f * 100) / 100; },
+            _onProject(x, code) { return this._splitFraction(x, code) > 0; },
+            _projLabel(x) {
+                const S = this._splitOf(x); if (!S) return escHtml((x && x.projectCode) || '');
+                return escHtml([...new Set(S.map(e => e.project_code))].map(c => c + ' ' + (Math.round(this._splitFraction(x, c) * 1000) / 10) + '%').join(' + '));
+            },
+            _projCodes(x) { const S = this._splitOf(x); return S ? [...new Set(S.map(e => e.project_code))] : (x && x.projectCode ? [x.projectCode] : []); },
+            // An amount shared out by project. The last project takes the remainder, as in the Expense Tracker.
+            _allocate(x, amount) {
+                const codes = this._projCodes(x), n = Number(amount || 0), out = {}; let used = 0;
+                codes.forEach((c, i) => { out[c] = i === codes.length - 1 ? Math.round((n - used) * 100) / 100 : this._partOf(x, c, n); used += out[c]; });
+                return out;
+            },
+            // Spreadsheet downloads: a shared record becomes one row per project, so totals by project are right.
+            // Returns [{ code, amt(v), note }]; v that is blank stays blank.
+            _exportShares(x, only) {
+                if (!this._splitOf(x)) return [{ code: (x && x.projectCode) || '', amt: v => v, note: '' }];
+                return this._projCodes(x).filter(c => !only || c === only).map(c => ({ code: c, amt: v => v === '' || v == null ? v : this._allocate(x, v)[c],
+                    note: (Math.round(this._splitFraction(x, c) * 1000) / 10) + '% share of a cost shared with ' + this._projCodes(x).filter(z => z !== c).join(' and ') }));
+            },
+            // Which dossier: one project's part, or everything. Resolves to a project code, '' for all, or null when cancelled.
+            _askDossierPart(cn) {
+                return new Promise(done => {
+                    document.getElementById('dosPart')?.remove();
+                    const al = this._allocate(cn, cn.estimatedCost), nm = c => ((this.data.projects || []).find(p => p.code === c) || {}).name;
+                    const o = document.createElement('div'); o.id = 'dosPart'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-modal', 'true'); o.setAttribute('aria-labelledby', 'dosPartT');
+                    o.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:100000;display:flex;align-items:center;justify-content:center;padding:16px;';
+                    const b = (v, t, d) => `<button type="button" data-v="${escHtml(v)}" style="display:block;width:100%;text-align:left;padding:12px 14px;border:1px solid #d9e2dc;border-radius:10px;background:#fff;margin-bottom:10px;cursor:pointer;font-family:inherit;color:#111;"><b style="font-size:14px;">${t}</b><br><span style="font-size:12px;color:#555;">${d}</span></button>`;
+                    o.innerHTML = `<div style="background:#fff;border-radius:14px;max-width:480px;width:100%;max-height:90vh;overflow:auto;padding:22px;"><h3 id="dosPartT" style="margin:0 0 6px;">Which dossier do you need?</h3>
+                        <p style="font-size:13px;color:#4B5A52;margin:0 0 14px;">The cost of this concept note is shared between projects.</p>
+                        ${this._projCodes(cn).map(c => b(c, `Only ${escHtml(c)}${nm(c) ? ' · ' + escHtml(nm(c)) : ''}`, `For this project's donor or file: its ${(Math.round(this._splitFraction(cn, c) * 1000) / 10)}% share (₦${al[c].toLocaleString()}). Other projects are not named.`)).join('')}
+                        ${b('', 'The whole dossier, all projects', 'For audits and internal use: the full cost and what each project pays.')}
+                        <button type="button" class="btn btn-secondary" style="width:100%;" data-x="1">Cancel</button></div>`;
+                    const end = v => { document.removeEventListener('keydown', esc); o.remove(); done(v); };
+                    const esc = e => { if (e.key === 'Escape') end(null); }; document.addEventListener('keydown', esc);
+                    o.addEventListener('click', e => { const t = e.target.closest('button'); if (t) end(t.dataset.x ? null : t.dataset.v); });
+                    document.body.appendChild(o); o.querySelector('button').focus();
+                });
+            },
+            // One project's share of the budget, the payments and the retirement, beside the full amounts
+            _dossierShare(cn, code, payments, retirements) {
+                const m = n => '₦' + Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                const pct = (Math.round(this._splitFraction(cn, code) * 1000) / 10) + '%', nm = ((this.data.projects || []).find(p => p.code === code) || {}).name;
+                const I = this._itemsOf(cn), part = v => this._allocate(cn, v)[code], partP = (p, v) => this._splitOf(p) || p.projectCode ? (this._splitOf(p) ? this._allocate(p, v)[code] || 0 : p.projectCode === code ? Number(v || 0) : 0) : part(v), bl = this._splitOf(cn).filter(e => e.project_code === code && e.budget_line).map(e => e.budget_line + (e.line_name ? ' · ' + e.line_name : ''));
+                const row = (l, v, bold, mine) => `<tr${bold ? ' style="font-weight:700;"' : ''}><td>${l}</td><td style="text-align:right;">${m(v)}</td><td style="text-align:right;">${m(mine == null ? part(v) : mine)}</td></tr>`;
+                const head = t => `<table class="keep"><thead><tr><th>${t}</th><th style="text-align:right;width:20%;">Full amount</th><th style="text-align:right;width:24%;">${escHtml(code)} pays${I ? '' : ' (' + pct + ')'}</th></tr></thead><tbody>`;
+                const items = I ? I.map(i => ({ desc: i.desc, amount: Number(i.amount), mine: (this._itemsSplit([i], null, Number(i.amount)).find(e => e.project_code === code) || {}).amount || 0 })) : this._parseAmountLines(cn.budgetBreakdown).lines;
+                // the share column adds up to the project's exact share: the last line takes the rounding
+                const lines = (() => { const want = part(cn.estimatedCost), same = Math.abs(items.reduce((t, l) => t + l.amount, 0) - Number(cn.estimatedCost || 0)) < 0.01; let used = 0;
+                    return items.map((l, i) => { const a = l.mine != null ? l.mine : same && i === items.length - 1 ? Math.round((want - used) * 100) / 100 : part(l.amount); used += a; return `<tr><td>${escHtml(l.desc)}</td><td style="text-align:right;">${m(l.amount)}</td><td style="text-align:right;">${m(a)}</td></tr>`; }).join(''); })();
+                const paid = (payments || []).filter(p => p.status === 'paid'), ok = (retirements || []).filter(r => r.status !== 'rejected' && paid.some(p => p.refNumber === r.paymentRef));
+                const tot = (L, f, pay) => `<td style="text-align:right;">${m(L.reduce((a, x) => a + Number(f(x) || 0), 0))}</td><td style="text-align:right;">${m(L.reduce((a, x) => a + partP(pay(x), Number(f(x) || 0)), 0))}</td>`, ofRet = r => paid.find(p => p.refNumber === r.paymentRef) || {};
+                return `<div style="background:#ECFDF5;border:2px solid #285B3C;border-radius:8px;padding:14px 18px;margin-bottom:18px;"><div style="font-size:16px;font-weight:800;color:#285B3C;">Share of ${escHtml(code)}${nm ? ' · ' + escHtml(nm) : ''}: ${m(part(cn.estimatedCost))} (${pct})</div>
+                    <div style="font-size:12px;margin-top:4px;">The cost of this activity (${m(cn.estimatedCost)}) is shared with other RAHAMA funding. ${I ? 'The table below shows which items ' + escHtml(code) + ' pays for.' : escHtml(code) + ' is charged ' + pct + '.'}${bl.length ? ' Budget line: ' + escHtml(bl.join(', ')) + '.' : ''} The approvals, purchase orders, invoices and receipts below are for the full activity, so they show the full amounts.</div></div>
+                    <h2>WHAT ${escHtml(code)} PAYS</h2>
+                    ${head('Approved budget')}${lines}${row('Total approved', cn.estimatedCost, true)}</tbody></table>
+                    ${paid.length ? `${head('Payments')}${paid.map(p => row(escHtml(p.refNumber) + (p.paidDate ? ' · paid ' + new Date(p.paidDate).toLocaleDateString('en-GB') : ''), p.amount, false, partP(p, p.amount))).join('')}<tr style="font-weight:700;"><td>Total paid</td>${tot(paid, p => p.amount, p => p)}</tr></tbody></table>
+                    ${head('Retirement')}<tr><td>Spent</td>${tot(ok, r => r.actualSpent, ofRet)}</tr><tr><td>Returned to the account</td>${tot(ok, r => r.amountReturned, ofRet)}</tr></tbody></table>${ok.length < paid.length ? '<p style="font-size:11px;color:#777;">Not every payment has been retired yet.</p>' : ''}` : '<p style="font-size:12px;color:#777;">Nothing has been paid yet.</p>'}`;
+            },
+            // In one project's dossier the other projects are not named. Reference numbers stay as they are, to match the documents.
+            _hideOtherProjects(html, cn, code) {
+                const words = [];
+                this._projCodes(cn).filter(c => c !== code).forEach(c => { words.push(c); const p = (this.data.projects || []).find(z => z.code === c); if (p && p.name && p.name.trim().length > 4) words.push(p.name.trim()); });
+                if (!words.length) return html;
+                const re = new RegExp('(^|[^\\w/-])(' + words.map(w => escHtml(w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).sort((a, b) => b.length - a.length).join('|') + ')(?![\\w/-])', 'gi');
+                return html.replace(/>[^<]+</g, t => t.replace(re, '$1another RAHAMA project'));
+            },
+            // What each project pays: for the concept note page and the dossier
+            _splitTable(x, amount, caption) {
+                const S = this._splitOf(x); if (!S) return '';
+                if (this._itemsOf(x)) return (caption ? `<div class="lbl">${escHtml(caption)}</div>` : '') + this._itemTable(x);
+                const t = S.reduce((n, e) => n + Number(e.amount || 0), 0), total = amount == null ? t : Number(amount || 0); let used = 0;
+                const td = 'padding:7px 10px;border:1px solid #A7F3D0;';
+                return `<table class="keep" style="width:100%;border-collapse:collapse;font-size:12.5px;margin-top:4px;">${caption ? `<caption style="text-align:left;font-weight:700;padding-bottom:4px;">${escHtml(caption)}</caption>` : ''}
+                    <tr style="background:#D1FAE5;"><th style="${td}text-align:left;">Project</th><th style="${td}text-align:left;">Budget line</th><th style="${td}text-align:right;">Share</th><th style="${td}text-align:right;">Amount (₦)</th></tr>
+                    ${S.map((e, i) => { const a = i === S.length - 1 ? Math.round((total - used) * 100) / 100 : Math.round(total * Number(e.amount) / t * 100) / 100; used += a; const p = (this.data.projects || []).find(z => z.code === e.project_code);
+                        return `<tr><td style="${td}">${escHtml(e.project_code)}${p && p.name ? ' · ' + escHtml(p.name) : ''}</td><td style="${td}">${e.budget_line ? escHtml(e.budget_line + (e.line_name ? ' · ' + e.line_name : '')) : 'Finance will choose'}</td><td style="${td}text-align:right;">${(Number(e.amount) / t * 100).toFixed(1)}%</td><td style="${td}text-align:right;">${a.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td></tr>`; }).join('')}
+                    <tr style="font-weight:700;background:#ECFDF5;"><td style="${td}" colspan="2">Total</td><td style="${td}text-align:right;">100%</td><td style="${td}text-align:right;">${total.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td></tr></table>`;
+            },
+            // ── Items: which project pays for each budget line. itemSplit: [{line, desc, amount, shares:[{project_code, pct}]}] ──
+            _itemsOf(cn) {
+                let v = cn && cn.itemSplit; if (typeof v === 'string') { try { v = JSON.parse(v); } catch (e) { v = null; } }
+                return Array.isArray(v) && v.length ? v : null;
+            },
+            // The same rule as the database: the projects behind some items (all when lines is null), scaled to an amount
+            _itemsSplit(items, lines, amount) {
+                const w = new Map();
+                items.filter(i => !lines || lines.map(Number).includes(Number(i.line))).forEach(i => i.shares.forEach(x => { if (Number(x.pct) > 0) w.set(x.project_code, (w.get(x.project_code) || 0) + Number(i.amount) * Number(x.pct) / 100); }));
+                const tot = [...w.values()].reduce((a, b) => a + b, 0); if (!(tot > 0)) return [];
+                let used = 0; const L = [...w.entries()], r2 = n => Math.round((n + Number.EPSILON) * 100) / 100;
+                return L.map(([c, x], k) => { const v = amount != null && k === L.length - 1 ? r2(amount - used) : r2(amount == null ? x : amount * x / tot); used += v; return { project_code: c, amount: v }; });
+            },
+            _sharesKey(x) { return x.map(e => e.project_code + ':' + Number(e.pct)).sort().join('|'); },
+            // Items are paid differently, so each PO line or payment has to say which items it is for
+            _itemsDiffer(cn) { const I = this._itemsOf(cn); return !!I && new Set(I.map(i => this._sharesKey(i.shares))).size > 1; },
+            _paidBy(shares) { const S = shares.filter(x => Number(x.pct) > 0); return S.length === 1 ? S[0].project_code : S.map(x => x.project_code + ' ' + Math.round(x.pct * 100) / 100 + '%').join(' + '); },
+            // What a list of PO lines costs each project: { HIP101: 590000, … }
+            _vendorsByProject(cn, vendors) {
+                const out = {}; this._projCodes(cn).forEach(c => { out[c] = 0; }); const I = this._itemsOf(cn); if (!I) return this._allocate(cn, (vendors || []).reduce((t, v) => t + Number(v.amount || 0) * (v.qty || 1), 0));
+                const differ = this._itemsDiffer(cn);
+                (vendors || []).forEach(v => this._itemsSplit(I, differ ? (v.cnLines || []) : null, Number(v.amount || 0) * (v.qty || 1)).forEach(e => { out[e.project_code] = (out[e.project_code] || 0) + e.amount; }));
+                return out;
+            },
+            _projTotalsText(o) { return Object.entries(o).filter(([, v]) => v > 0).map(([c, v]) => c + ' ₦' + (Math.round(v * 100) / 100).toLocaleString()).join(' · '); },
+            // Items down the side, projects across the top
+            _itemTable(cn) {
+                const I = this._itemsOf(cn), S = this._splitOf(cn), codes = this._projCodes(cn), m = n => Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                const td = 'padding:7px 10px;border:1px solid #A7F3D0;', nm = c => ((this.data.projects || []).find(p => p.code === c) || {}).name;
+                const bl = c => S.filter(e => e.project_code === c && e.budget_line).map(e => e.budget_line + (e.line_name ? ' · ' + e.line_name : '')).join(', ');
+                return `<table class="keep" style="width:100%;border-collapse:collapse;font-size:12.5px;margin-top:4px;"><tr style="background:#D1FAE5;"><th style="${td}text-align:left;">Item</th><th style="${td}text-align:left;">Paid by</th><th style="${td}text-align:right;">Total (₦)</th>${codes.map(c => `<th style="${td}text-align:right;">${escHtml(c)} (₦)</th>`).join('')}</tr>
+                    ${I.map(i => { const p = {}; this._itemsSplit([i], null, Number(i.amount)).forEach(e => { p[e.project_code] = e.amount; });
+                        return `<tr><td style="${td}">${escHtml(i.desc || 'Item ' + i.line)}</td><td style="${td}">${escHtml(this._paidBy(i.shares))}</td><td style="${td}text-align:right;">${m(i.amount)}</td>${codes.map(c => `<td style="${td}text-align:right;">${p[c] ? m(p[c]) : '–'}</td>`).join('')}</tr>`; }).join('')}
+                    <tr style="font-weight:700;background:#ECFDF5;"><td style="${td}" colspan="2">Total</td><td style="${td}text-align:right;">${m(S.reduce((t, e) => t + Number(e.amount), 0))}</td>${codes.map(c => `<td style="${td}text-align:right;">${m(S.filter(e => e.project_code === c).reduce((t, e) => t + Number(e.amount), 0))}</td>`).join('')}</tr>
+                    <tr><td style="${td}" colspan="3">Project and budget line</td>${codes.map(c => `<td style="${td}text-align:right;font-size:11px;">${escHtml(nm(c) || '')}${nm(c) ? '<br>' : ''}${escHtml(bl(c) || 'Budget line: Finance will choose')}</td>`).join('')}</tr></table>`;
+            },
+            // The PO beside what was approved, for everyone who signs it
+            _poProjectTable(cn) {
+                if (!this._splitOf(cn)) return ''; let v = []; try { v = JSON.parse(cn.vendorsJson || '[]'); if (typeof v === 'string') v = JSON.parse(v); } catch (e) {}
+                if (!Array.isArray(v) || !v.length) return '';
+                const I = this._itemsOf(cn), T = this._vendorsByProject(cn, v), td = 'padding:7px 10px;border:1px solid #C7D2FE;', m = n => Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                const lines = x => !I || !this._itemsDiffer(cn) ? '' : I.filter(i => (x.cnLines || []).map(Number).includes(Number(i.line))).map(i => i.desc).join(', '), codes = this._projCodes(cn), lim = this._allocate(cn, cn.estimatedCost);
+                return `<div class="form-group full-width"><label>What Each Project Pays On The PO</label><div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12.5px;"><tr style="background:#E0E7FF;"><th style="${td}text-align:left;">Vendor and items</th>${codes.map(c => `<th style="${td}text-align:right;">${escHtml(c)} (₦)</th>`).join('')}</tr>
+                    ${v.map(x => { const p = this._vendorsByProject(cn, [x]); return `<tr><td style="${td}">${escHtml(x.name || '')}: ${escHtml(x.items || '')}${lines(x) ? `<div style="font-size:11px;color:#6B7280;">For: ${escHtml(lines(x))}</div>` : ''}</td>${codes.map(c => `<td style="${td}text-align:right;">${p[c] ? m(p[c]) : '–'}</td>`).join('')}</tr>`; }).join('')}
+                    <tr style="font-weight:700;"><td style="${td}">Total on this PO</td>${codes.map(c => `<td style="${td}text-align:right;${T[c] > lim[c] + 0.05 ? 'color:#B91C1C;' : ''}">${m(T[c])}</td>`).join('')}</tr>
+                    <tr><td style="${td}">Approved on the concept note</td>${codes.map(c => `<td style="${td}text-align:right;">${m(lim[c])}</td>`).join('')}</tr></table></div></div>`;
+            },
+            // ── Projects on the concept note form: one, or several chosen at the top ──
+            _cnTotal() { return Math.round((parseFloat(document.getElementById('estimatedCost')?.value) || 0) * 100) / 100; },
+            _cnProjReset() { app._cnExtra = []; app._cnRowProj = {}; app._cnPjLine = {}; app._cnMain = ''; },
+            _cnProjects() { return [document.getElementById('projectCode')?.value, ...(app._cnExtra || [])].filter(Boolean); },
+            _cnRowIds() { return [...document.querySelectorAll('#cnBudgetBody tr')].map(r => (r.id.match(/cnRow_(\d+)/) || [])[1]).filter(Boolean); },
+            _cnRowShares(id) {
+                const P = this._cnProjects(), r = (app._cnRowProj || {})[id];
+                if (r && r.mode === 'shared' && P.length > 1) return P.map((c, k) => ({ project_code: c, pct: Number(r.pct[c] ?? 0) }));
+                return [{ project_code: r && P.includes(r.mode) ? r.mode : P[0], pct: 100 }];
+            },
+            async _cnSplitLoadLines(code) {
+                this._cnLines = this._cnLines || {}; if (!code || this._cnLines[code]) return;
+                try { const { data, error } = await supabaseClient.rpc('cn_split_lines', { p_code: code }); if (!error) this._cnLines[code] = data || []; } catch (e) {}
+            },
+            async _cnMainChanged(code) {
+                const old = app._cnMain; app._cnMain = code || '';
+                app._cnExtra = code ? (app._cnExtra || []).filter(c => c !== code) : [];
+                Object.values(app._cnRowProj || {}).forEach(r => { if (r.mode === old) r.mode = code; if (r.pct && old && code && old !== code) { r.pct[code] = (r.pct[code] || 0) + (r.pct[old] || 0); delete r.pct[old]; } });
+                if (app._cnExtra.length) await this._cnSplitLoadLines(code);
+                this._cnProjRender();
+            },
+            async _cnAddProject(sel) {
+                const code = sel.value; sel.value = ''; if (!code) return;
+                const main = document.getElementById('projectCode')?.value;
+                if (!main) { alert('Choose the main project first.'); document.getElementById('projectCode')?.focus(); return; }
+                if (this._cnProjects().includes(code)) return;
+                if (await this._canSubmitAgainst(code, 0.01) === false) { alert(code + ' cannot pay for this: the project is not open, or it has no budget left.'); return; }
+                app._cnMain = main; app._cnExtra = [...(app._cnExtra || []), code];
+                await Promise.all(this._cnProjects().map(c => this._cnSplitLoadLines(c)));
+                this._cnProjRender();
+            },
+            _cnDropProject(code) {
+                app._cnExtra = (app._cnExtra || []).filter(c => c !== code); const main = this._cnProjects()[0];
+                Object.values(app._cnRowProj || {}).forEach(r => { if (r.mode === code) r.mode = main; if (r.pct && r.pct[code] != null) { r.pct[main] = (r.pct[main] || 0) + r.pct[code]; delete r.pct[code]; } });
+                this._cnProjRender();
+            },
+            _cnRowPick(id, v) {
+                const P = this._cnProjects(); app._cnRowProj = app._cnRowProj || {};
+                if (v === 'shared') { const each = Math.floor(10000 / P.length) / 100, pct = {}; P.forEach((c, k) => { pct[c] = k === P.length - 1 ? Math.round((100 - each * (P.length - 1)) * 100) / 100 : each; }); app._cnRowProj[id] = { mode: 'shared', pct }; }
+                else app._cnRowProj[id] = { mode: v };
+                this._cnProjRender();
+            },
+            _cnRowPct(id, code, v) {
+                const P = this._cnProjects(), r = app._cnRowProj[id]; if (!r) return; const n = Math.min(100, Math.max(0, Math.round(Number(v || 0) * 100) / 100));
+                r.pct[code] = n; if (P.length === 2) r.pct[P.find(c => c !== code)] = Math.round((100 - n) * 100) / 100;   // with two projects the other takes the rest
+                this._cnProjRender();
+            },
+            _cnProjRender() {
+                const P = this._cnProjects(), many = P.length > 1, box = document.getElementById('cnProjExtra'); if (!box) return;
+                const today = new Date().toISOString().slice(0, 10), rest = (this.data.projects || []).filter(p => !P.includes(p.code) && (!p.endDate || String(p.endDate).slice(0, 10) >= today));
+                box.innerHTML = `${(app._cnExtra || []).map(c => { const p = (this.data.projects || []).find(z => z.code === c) || {}; return `<span style="display:inline-flex;gap:8px;align-items:center;background:#ECFDF5;border:1px solid #6EE7B7;border-radius:16px;padding:5px 8px 5px 12px;font-size:12.5px;font-weight:600;margin:6px 6px 0 0;">${escHtml(c)}${p.name ? ' · ' + escHtml(p.name) : ''}<button type="button" aria-label="Remove ${escHtml(c)}" onclick="app._cnDropProject('${escHtml(c)}')" style="border:none;background:none;color:#B91C1C;font-size:15px;cursor:pointer;line-height:1;padding:2px 4px;">✕</button></span>`; }).join('')}
+                    ${P.length && rest.length ? `<select id="cnAddProject" aria-label="Add another project" onchange="app._cnAddProject(this)" style="margin-top:8px;padding:8px 10px;border:1px dashed #6EE7B7;border-radius:8px;background:#F0FDF4;color:#047857;font-size:13px;font-weight:600;width:auto;max-width:100%;"><option value="">+ Add another project</option>${rest.map(p => `<option value="${escHtml(p.code)}">${escHtml(p.code)} · ${escHtml(p.name || '')}</option>`).join('')}</select>` : ''}
+                    ${many ? '<span class="form-hint" style="display:block;">In the budget table, choose which project pays for each line.</span>' : ''}`;
+                document.querySelectorAll('.cnPj').forEach(e => { e.style.display = many ? '' : 'none'; });
+                const sel = 'width:100%;border:1px solid var(--border);border-radius:6px;padding:5px;background:#fff;font-size:13px;font-family:inherit;';
+                if (many) this._cnRowIds().forEach((id, n) => { const cell = document.getElementById('cn_pj_' + id); if (!cell) return; const r = (app._cnRowProj || {})[id], mode = r && (r.mode === 'shared' || P.includes(r.mode)) ? r.mode : P[0], S = this._cnRowShares(id), sum = Math.round(S.reduce((t, x) => t + x.pct, 0) * 100) / 100;
+                    cell.innerHTML = `<select aria-label="Project for line ${n + 1}" style="${sel}" onchange="app._cnRowPick('${id}',this.value)">${P.map(c => `<option value="${escHtml(c)}" ${c === mode ? 'selected' : ''}>${escHtml(c)}</option>`).join('')}<option value="shared" ${mode === 'shared' ? 'selected' : ''}>Shared</option></select>
+                        ${mode === 'shared' ? `<div style="display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:5px;font-size:12px;">${S.map(x => `<label style="display:inline-flex;gap:4px;align-items:center;font-weight:500;margin:0;">${escHtml(x.project_code)} <input type="number" min="0" max="100" step="0.01" aria-label="${escHtml(x.project_code)} percent of line ${n + 1}" value="${x.pct}" onchange="app._cnRowPct('${id}','${escHtml(x.project_code)}',this.value)" style="width:58px;padding:3px 5px;border:1px solid var(--border);border-radius:5px;font-size:12px;text-align:right;"> %</label>`).join('')}${sum !== 100 ? `<b style="color:#991B1B;">adds up to ${sum}%</b>` : ''}</div>` : ''}`; });
+                this._cnProjSummary();
+            },
+            _cnItems() {
+                let n = 0; const val = (p, id, d) => parseFloat(document.getElementById(p + id)?.value) || d;
+                return this._cnRowIds().map(id => ({ id, desc: (document.getElementById('cn_desc_' + id)?.value || '').trim(), amount: Math.round(val('cn_amt_', id, 0) * val('cn_qty_', id, 1) * val('cn_freq_', id, 1) * 100) / 100 }))
+                    .filter(x => x.desc || x.amount > 0).map(x => ({ line: ++n, desc: x.desc, amount: x.amount, shares: this._cnRowShares(x.id).filter(e => e.pct > 0) }));
+            },
+            _cnProjSummary() {
+                const el = document.getElementById('cnProjSummary'); if (!el) return; const P = this._cnProjects();
+                if (P.length < 2) { el.innerHTML = ''; return; }
+                const by = {}; this._itemsSplit(this._cnItems().filter(i => i.amount > 0), null).forEach(e => { by[e.project_code] = e.amount; });
+                const td = 'padding:8px 12px;border:1px solid #A7F3D0;', L = c => (this._cnLines || {})[c] || [];
+                el.innerHTML = `<div style="overflow-x:auto;"><table style="width:100%;min-width:480px;border-collapse:collapse;font-size:13px;background:#fff;"><tr style="background:#D1FAE5;"><th style="${td}text-align:left;">What each project pays</th><th style="${td}text-align:left;">Budget line</th><th style="${td}text-align:right;">Amount (₦)</th></tr>
+                    ${P.map(c => `<tr><td style="${td}"><b>${escHtml(c)}</b></td><td style="${td}">${L(c).length ? `<select aria-label="Budget line for ${escHtml(c)}" onchange="app._cnPjLine['${escHtml(c)}']=this.value" style="width:100%;border:1px solid var(--border);border-radius:6px;padding:5px;font-size:13px;background:#fff;"><option value="">Not sure: Finance will choose</option>${L(c).map(l => `<option value="${escHtml(l.line_key)}" ${(app._cnPjLine || {})[c] === l.line_key ? 'selected' : ''}>${escHtml(l.line_key)} · ${escHtml(l.line_name || '')}</option>`).join('')}</select>` : '<span style="color:#6B7280;font-size:12px;">Finance will choose</span>'}</td>
+                        <td style="${td}text-align:right;font-weight:700;">${(by[c] || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td></tr>`).join('')}</table></div>`;
+            },
+            // The projects to save: null when one project pays, { projectSplit, itemSplit } when several, false after saying what is wrong
+            _cnProjCheck(amount) {
+                const P = this._cnProjects(); if (P.length < 2) return null;
+                const say = t => { alert(t); document.getElementById('cnBudgetBody')?.scrollIntoView({ block: 'center' }); return false; };
+                const bad = this._cnRowIds().findIndex(id => Math.abs(this._cnRowShares(id).reduce((t, x) => t + x.pct, 0) - 100) > 0.001);
+                if (bad !== -1) return say('The project percentages on budget line ' + (bad + 1) + ' must add up to 100.');
+                const items = this._cnItems(), split = this._itemsSplit(items, null), used = split.map(e => e.project_code), idle = P.filter(c => !used.includes(c));
+                if (idle.length) return say(idle[0] === P[0] ? P[0] + ' is the main project but pays for nothing. Choose as main project one that pays, or put a budget line on ' + P[0] + '.'
+                    : idle.join(' and ') + (idle.length > 1 ? ' were' : ' was') + ' added but pays for nothing. Choose it on a budget line, or remove it at the top of the form.');
+                split.sort((a, b) => P.indexOf(a.project_code) - P.indexOf(b.project_code));
+                const diff = Math.round((amount - split.reduce((t, e) => t + e.amount, 0)) * 100) / 100, last = split[split.length - 1]; last.amount = Math.round((last.amount + diff) * 100) / 100;
+                return { itemSplit: items, projectSplit: split.map(e => { const k = (app._cnPjLine || {})[e.project_code] || '', l = ((this._cnLines || {})[e.project_code] || []).find(x => x.line_key === k); return { project_code: e.project_code, budget_line: k, line_name: l ? l.line_name || '' : '', amount: e.amount }; }) };
+            },
+            // ── Items on a PO line or a staff payment ──
+            _linePicker(cn, name, picked, onchange) {
+                return this._itemsOf(cn).map(i => `<label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;font-weight:500;margin:0 0 5px;cursor:pointer;"><input type="checkbox" name="${name}" value="${i.line}" ${picked.map(Number).includes(Number(i.line)) ? 'checked' : ''} onchange="${onchange}" style="margin-top:2px;flex:none;width:16px;height:16px;"><span>${escHtml(i.desc)} <span style="color:#6B7280;">· ₦${Number(i.amount).toLocaleString()} · ${escHtml(this._paidBy(i.shares))}</span></span></label>`).join('');
+            },
+            _pickedLines(name) { return [...document.querySelectorAll('input[name="' + name + '"]:checked')].map(x => Number(x.value)); },
+            // Items whose words appear in what the vendor supplies
+            _guessLines(cn, text) {
+                const W = t => new Set(String(t || '').toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length > 3).map(w => w.replace(/s$/, ''))), t = W(text);
+                return this._itemsOf(cn).filter(i => [...W(i.desc)].some(w => t.has(w))).map(i => i.line);
+            },
+            _poLines(id, picked) {
+                const cn = app._poCn, el = document.getElementById('vLines_' + id); if (!el) return;
+                if (!cn || !this._itemsDiffer(cn)) { el.innerHTML = ''; return; }
+                const have = picked && picked.length ? picked : this._pickedLines('vl_' + id);
+                el.innerHTML = `<div style="background:#FFFBEB;border:1px solid #FDE68A;border-radius:8px;padding:10px 12px;"><div style="font-size:12px;font-weight:700;margin-bottom:6px;">Which concept note items is this for? <span style="color:var(--danger)">*</span></div>${this._linePicker(cn, 'vl_' + id, have.length ? have : this._guessLines(cn, document.getElementById('vItems_' + id)?.value), 'app._poProjShow()')}<div style="font-size:11.5px;color:#6B7280;">The project that pays comes from the concept note.</div></div>`;
+                this._poProjShow();
+            },
+            _poLinesAll() { document.querySelectorAll('[id^="vLines_"]').forEach(e => this._poLines(e.id.replace('vLines_', ''))); },
+            _poProjShow() {
+                const cn = app._poCn, el = document.getElementById('poProjTotals'); if (!el) return;
+                if (!cn || !this._splitOf(cn)) { el.innerHTML = ''; return; }
+                const T = this._vendorsByProject(cn, this._collectVendors()), lim = this._allocate(cn, cn.estimatedCost), m = n => '₦' + Number(n || 0).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }), td = 'padding:7px 10px;border:1px solid #C7D2FE;';
+                el.innerHTML = `<table style="width:100%;border-collapse:collapse;font-size:13px;margin-top:10px;background:#fff;"><tr style="background:#E0E7FF;"><th style="${td}text-align:left;">What each project pays</th><th style="${td}text-align:right;">On this PO</th><th style="${td}text-align:right;">Approved</th></tr>${this._projCodes(cn).map(c => `<tr><td style="${td}"><b>${escHtml(c)}</b></td><td style="${td}text-align:right;">${m(T[c])}${T[c] > lim[c] + 0.05 ? ' <b style="color:#B91C1C;">above approved</b>' : ''}</td><td style="${td}text-align:right;">${m(lim[c])}</td></tr>`).join('')}</table>`;
+            },
             updateProjectBudget(projectCode) {
                 const project = this.data.projects.find(p => p.code === projectCode);
                 const infoDiv = document.getElementById('budgetInfo');
@@ -1778,7 +2028,7 @@
             },
             
             getProjectSpent(projectCode) {
-                return this.data.payments.filter(p => p.projectCode === projectCode && p.status === 'paid').reduce((sum, p) => sum + (p.amount || 0), 0);
+                return this.data.payments.filter(p => p.status === 'paid').reduce((sum, p) => sum + this._partOf(p, projectCode, p.amount), 0);
             },
             
             // Compress photos in the browser before upload. Phone cameras produce
@@ -2298,7 +2548,7 @@
                     .sort((a, b) => new Date(a.paidDate || 0) - new Date(b.paidDate || 0));
                 const inner = list.length ? `<table class="rt" style="width:100%;"><tr><th>Payment</th><th>Staff</th><th>Project</th><th style="text-align:right;">Amount</th><th>Paid</th><th>Days</th></tr>
                     ${list.map(p => { const d = p.paidDate ? Math.floor((Date.now() - new Date(p.paidDate)) / 86400000) : '—';
-                        return `<tr onclick="document.getElementById('dsOverlay').remove();app.viewConceptNoteDetails('${escHtml(p.conceptNoteRef || '')}')"><td>${escHtml(p.refNumber)}</td><td>${escHtml(p.staffName || '')}</td><td>${escHtml(p.projectCode || '')}</td><td style="text-align:right;">₦${Number(p.amount || 0).toLocaleString()}</td><td>${p.paidDate ? new Date(p.paidDate).toLocaleDateString('en-NG') : ''}</td><td style="color:${d > 5 ? '#C4432A' : 'inherit'};font-weight:700;">${d}</td></tr>`; }).join('')}</table>`
+                        return `<tr onclick="document.getElementById('dsOverlay').remove();app.viewConceptNoteDetails('${escHtml(p.conceptNoteRef || '')}')"><td>${escHtml(p.refNumber)}</td><td>${escHtml(p.staffName || '')}</td><td>${app._projLabel(p)}</td><td style="text-align:right;">₦${Number(p.amount || 0).toLocaleString()}</td><td>${p.paidDate ? new Date(p.paidDate).toLocaleDateString('en-NG') : ''}</td><td style="color:${d > 5 ? '#C4432A' : 'inherit'};font-weight:700;">${d}</td></tr>`; }).join('')}</table>`
                     : '<p>None.</p>';
                 this._fleetModal('dsOverlay', onlyOverdue ? `Overdue retirements (${list.length})` : `Advances not yet retired (${list.length})`, `<div style="max-height:62vh;overflow:auto;">${inner}</div>`, "document.getElementById('dsOverlay').remove()", 'Close');
                 document.querySelector('#dsOverlay > div').style.maxWidth = '820px';
@@ -2332,7 +2582,7 @@
                     const list = [...(this.data.payments || [])].sort((a, b) => new Date(b.paidDate || b.requestDate || 0) - new Date(a.paidDate || a.requestDate || 0)).slice(0, 6);
                     if (!list.length) return '<div style="font-size:13px;color:var(--text-muted);">No payments yet.</div>';
                     return `<table class="rt" style="width:100%;"><tr><th>Ref.</th><th>Project</th><th>For</th><th style="text-align:right;">Amount</th><th>Status</th></tr>
-                        ${list.map(p => `<tr onclick="app.viewConceptNoteDetails('${escHtml(p.conceptNoteRef || '')}')"><td>${escHtml(p.refNumber)}</td><td>${escHtml(p.projectCode || cnOf(p.conceptNoteRef).projectCode || '')}</td>
+                        ${list.map(p => `<tr onclick="app.viewConceptNoteDetails('${escHtml(p.conceptNoteRef || '')}')"><td>${escHtml(p.refNumber)}</td><td>${app._projLabel(p.projectCode ? p : cnOf(p.conceptNoteRef))}</td>
                             <td>${escHtml(String(cnOf(p.conceptNoteRef).activityTitle || (p.payMode === 'vendors' ? 'Vendor payment' : p.payMode === 'vehicle' ? 'Vehicle charge' : 'Payment')).slice(0, 34))}</td>
                             <td style="text-align:right;white-space:nowrap;">₦${Number(p.amount || 0).toLocaleString()}</td><td>${this._dashStatusPill(p.status)}</td></tr>`).join('')}</table>`;
                 }
@@ -2601,9 +2851,9 @@
                 const groups = [['all', 'All'], ['action', 'Returned to me'], ['waiting', 'Waiting for approval'], ['approved', 'Approved / in progress'], ['closed', 'Closed'], ['stopped', 'Rejected / cancelled']];
                 const count = g => g === 'all' ? all.length : all.filter(c => this._mcnGroup(c) === g).length;
                 const q = f.q.trim().toLowerCase();
-                const list = all.filter(c => (f.g === 'all' || this._mcnGroup(c) === f.g) && (!f.p || c.projectCode === f.p)
-                    && (!q || [c.refNumber, c.activityTitle, c.projectCode].some(x => String(x || '').toLowerCase().includes(q))));
-                const projects = [...new Set(all.map(c => c.projectCode).filter(Boolean))].sort();
+                const list = all.filter(c => (f.g === 'all' || this._mcnGroup(c) === f.g) && (!f.p || this._onProject(c, f.p))
+                    && (!q || [c.refNumber, c.activityTitle, this._projLabel(c)].some(x => String(x || '').toLowerCase().includes(q))));
+                const projects = [...new Set(all.flatMap(c => this._projCodes(c)))].sort();
                 const N = n => '₦' + Number(n || 0).toLocaleString();
                 const act = c => {
                     if (c.status === 'returned') return `<button class="action-btn approve" onclick="event.stopPropagation();app.editReturnedCN('${c.refNumber}')">✏️ Edit &amp; resubmit</button>`;
@@ -2618,7 +2868,7 @@
                         <input id="mcnQ" placeholder="Search reference or title" value="${escHtml(f.q)}" oninput="app._mcnF.q=this.value;clearTimeout(app._mcnT);app._mcnT=setTimeout(()=>{app.renderMyConceptNotes();const e=document.getElementById('mcnQ');if(e){e.focus();e.setSelectionRange(e.value.length,e.value.length);}},250)" style="flex:1;min-width:200px;padding:9px 12px;border:1px solid var(--border,#ddd);border-radius:8px;">
                         <select onchange="app._mcnF.p=this.value;app.renderMyConceptNotes()" style="padding:9px 12px;border:1px solid var(--border,#ddd);border-radius:8px;"><option value="">All projects</option>${projects.map(p => `<option ${f.p === p ? 'selected' : ''}>${escHtml(p)}</option>`).join('')}</select></div>
                     ${list.length ? `<div class="table-container"><table><thead><tr><th>Reference</th><th>Activity</th><th>Project</th><th>Amount</th><th>Paid</th><th>Submitted</th><th>Status</th><th></th></tr></thead><tbody>
-                        ${list.map(c => `<tr style="cursor:pointer;" onclick="app.viewConceptNoteDetails('${c.refNumber}')"><td><b>${escHtml(c.refNumber)}</b></td><td>${escHtml(c.activityTitle || '')}</td><td>${escHtml(c.projectCode || '')}</td>
+                        ${list.map(c => `<tr style="cursor:pointer;" onclick="app.viewConceptNoteDetails('${c.refNumber}')"><td><b>${escHtml(c.refNumber)}</b></td><td>${escHtml(c.activityTitle || '')}</td><td>${this._projLabel(c)}</td>
                             <td>${N(c.estimatedCost)}</td><td>${paid(c.refNumber) ? N(paid(c.refNumber)) : '—'}</td><td>${c.submittedDate ? new Date(c.submittedDate).toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric' }) : ''}</td>
                             <td>${this._dashStatusPill(c.status)}${this._mcnWhere(c) ? `<div style="font-size:11px;color:${c.status === 'returned' ? '#B45309' : '#6B7280'};margin-top:3px;">${escHtml(this._mcnWhere(c))}</div>` : ''}${c.status === 'returned' && c.returnReason ? `<div style="font-size:11px;color:#92400E;margin-top:2px;max-width:220px;">"${escHtml(c.returnReason)}"</div>` : ''}</td>
                             <td style="white-space:nowrap;">${act(c)}</td></tr>`).join('')}</tbody></table></div>`
@@ -2636,10 +2886,10 @@
             },
             // Budget, committed (approved and held or spent), paid, left — same rule as the database
             _dashProjectFigures(pr) {
-                const cns = (this.data.conceptNotes || []).filter(c => c.projectCode === pr.code && !['rejected', 'cancelled', 'withdrawn'].includes(c.status));
-                const paidOf = ref => (this.data.payments || []).filter(p => p.conceptNoteRef === ref && p.status === 'paid').reduce((s, p) => s + Number(p.amount || 0), 0);
+                const cns = (this.data.conceptNotes || []).filter(c => this._onProject(c, pr.code) && !['rejected', 'cancelled', 'withdrawn'].includes(c.status));
                 let committed = 0, paid = 0;
-                cns.forEach(c => { const pd = paidOf(c.refNumber); paid += pd; committed += c.status === 'closed' ? pd : Math.max(Number(c.estimatedCost || 0), pd); });
+                const paidPart = c => (this.data.payments || []).filter(p => p.conceptNoteRef === c.refNumber && p.status === 'paid').reduce((t, p) => t + this._partOf(this._splitOf(c) && p.projectCode ? p : c, pr.code, p.amount), 0);
+                cns.forEach(c => { const pd = paidPart(c); paid += pd; committed += c.status === 'closed' ? pd : Math.max(this._partOf(c, pr.code, c.estimatedCost), pd); });
                 const budget = Number(pr.budget || 0);
                 return { code: pr.code, name: pr.name, budget, committed, paid, held: Math.max(0, committed - paid), left: budget - committed };
             },
@@ -2742,8 +2992,8 @@
                 const cns = this.data.conceptNotes || [], pays = this.data.payments || [];
                 const hits = [];
                 cns.forEach(c => {
-                    const hay = [c.refNumber, c.poNumber, c.grrNumber, c.activityTitle, c.staffName, c.projectCode, c.vendorsJson].join(' ').toUpperCase();
-                    if (hay.includes(up)) hits.push({ ref: c.refNumber, title: c.activityTitle, sub: [c.projectCode, c.poNumber, c.grrNumber, c.staffName].filter(Boolean).join(' · '), status: c.status, go: `app.viewConceptNoteDetails('${c.refNumber}')` });
+                    const hay = [c.refNumber, c.poNumber, c.grrNumber, c.activityTitle, c.staffName, this._projLabel(c), c.vendorsJson].join(' ').toUpperCase();
+                    if (hay.includes(up)) hits.push({ ref: c.refNumber, title: c.activityTitle, sub: [this._splitOf(c) ? this._projCodes(c).join(' + ') : c.projectCode, c.poNumber, c.grrNumber, c.staffName].filter(Boolean).join(' · '), status: c.status, go: `app.viewConceptNoteDetails('${c.refNumber}')` });
                 });
                 pays.forEach(p => {
                     const hay = [p.refNumber, p.accountName, p.staffName, p.justification].join(' ').toUpperCase();
@@ -3229,7 +3479,7 @@
                         ${cn.status === 'approved' ? `<div style="margin-top: 16px;"><button class="btn btn-primary" onclick="app.showView('payment')">Request Payment →</button></div>` : ''}
                     </div>
                     <div class="form-grid two-col">
-                        <div class="form-group"><label>Project Code</label><input type="text" value="${cn.projectCode}" readonly></div>
+                        <div class="form-group"><label>Project Code</label><input type="text" value="${this._projLabel(cn)}" readonly></div>${this._splitOf(cn) ? `<div class="form-group full-width"><label>What Each Project Pays</label><div style="overflow-x:auto;">${this._splitTable(cn)}</div></div>${this._poProjectTable(cn)}` : ''}
                         <div class="form-group"><label>Requires Procurement</label><input type="text" value="${cn.requiresProcurement === 'yes' ? 'Yes' : 'No'}" readonly></div>
                         ${this._travelPanel(cn)}
                         ${cn.quoteExceptionReason ? `<div class="form-group full-width" style="background:${cn.quoteExceptionStatus==='approved'?'#F1F8F4':cn.quoteExceptionStatus==='declined'?'#FFEBEE':'#FFF8E1'};border:2px solid ${cn.quoteExceptionStatus==='approved'?'#A5D6A7':cn.quoteExceptionStatus==='declined'?'#FFCDD2':'#FFD54F'};border-radius:10px;padding:18px;">
@@ -3319,11 +3569,12 @@
                     return;
                 }
                 app._cnBudgetLineCount = 1;
+                this._cnProjReset();
                 app._cnBudgetFile = null;   // a file chosen on a form that was left must not follow to the next note
                 content.innerHTML = `
                     <div class="header"><h2>Create Concept Note</h2><p>Step 1: Develop your concept note or Terms of Reference</p></div>
                     <form class="form-grid two-col" onsubmit="app.submitConceptNote(event)">
-                        <div class="form-group"><label>Project Code <span class="required">*</span></label><select name="projectCode" id="projectCode" required onchange="app._checkProjectOnPick(this)"><option value="">Select project</option>${this.data.projects.filter(p => !p.endDate || String(p.endDate).slice(0, 10) >= new Date().toISOString().slice(0, 10)).map(p => `<option value="${p.code}">${p.code} - ${p.name}</option>`).join('')}</select></div>
+                        <div class="form-group"><label>Project Code <span class="required">*</span></label><select name="projectCode" id="projectCode" required onchange="app._checkProjectOnPick(this).then(() => app._cnMainChanged(this.value))"><option value="">Select project</option>${this.data.projects.filter(p => !p.endDate || String(p.endDate).slice(0, 10) >= new Date().toISOString().slice(0, 10)).map(p => `<option value="${p.code}">${p.code} - ${p.name}</option>`).join('')}</select><div id="cnProjExtra"></div></div>
                         <div class="form-group"><label>Activity Title <span class="required">*</span></label><input type="text" name="activityTitle" id="activityTitle" required placeholder="e.g., Radio Jingle Production - Kano"></div>
                         <div class="form-group full-width"><label>Cost Classification <span class="required">*</span></label><select name="costClassification" id="costClassification" required>
                             <option value="">Select classification</option>
@@ -3346,6 +3597,7 @@
                                                 <th style="padding:10px 12px;text-align:left;color:#374151;font-weight:700;border:1px solid #A7F3D0;width:36px;">S/N</th>
                                                 <th style="padding:10px 12px;text-align:left;color:#374151;font-weight:700;border:1px solid #A7F3D0;">Budget Line / Description</th>
                                                 <th style="padding:10px 12px;text-align:left;color:#374151;font-weight:700;border:1px solid #A7F3D0;width:160px;">Category <span style="color:#DC2626;">*</span></th>
+                                                <th class="cnPj" style="display:none;padding:10px 12px;text-align:left;color:#374151;font-weight:700;border:1px solid #A7F3D0;width:200px;">Project <span style="color:#DC2626;">*</span></th>
                                                 <th style="padding:10px 12px;text-align:right;color:#374151;font-weight:700;border:1px solid #A7F3D0;width:120px;">Unit Amount (₦)</th>
                                                 <th style="padding:10px 12px;text-align:right;color:#374151;font-weight:700;border:1px solid #A7F3D0;width:80px;">Qty / Days</th>
                                                 <th style="padding:10px 12px;text-align:right;color:#374151;font-weight:700;border:1px solid #A7F3D0;width:80px;">Frequency</th>
@@ -3358,6 +3610,7 @@
                                                 <td style="padding:8px 12px;border:1px solid #A7F3D0;color:#6B7280;font-weight:600;">1</td>
                                                 <td style="padding:6px 8px;border:1px solid #A7F3D0;"><input type="text" placeholder="e.g. Training facilitator fee" style="width:100%;border:none;background:transparent;font-size:13px;outline:none;font-family:inherit;" oninput="app.recalcCNBudgetRow(1); app._suggestCNCategory(1)" id="cn_desc_1"></td>
                                                 <td style="padding:6px 8px;border:1px solid #A7F3D0;">${app._cnCategorySelect(1)}</td>
+                                                <td class="cnPj" id="cn_pj_1" style="display:none;padding:6px 8px;border:1px solid #A7F3D0;"></td>
                                                 <td style="padding:6px 8px;border:1px solid #A7F3D0;"><input type="number" min="0" step="0.01" placeholder="0" style="width:100%;border:none;background:transparent;font-size:13px;text-align:right;outline:none;font-family:inherit;" oninput="app.recalcCNBudgetRow(1)" id="cn_amt_1"></td>
                                                 <td style="padding:6px 8px;border:1px solid #A7F3D0;"><input type="number" min="1" step="1" value="1" style="width:100%;border:none;background:transparent;font-size:13px;text-align:right;outline:none;font-family:inherit;" oninput="app.recalcCNBudgetRow(1)" id="cn_qty_1"></td>
                                                 <td style="padding:6px 8px;border:1px solid #A7F3D0;"><input type="number" min="1" step="1" value="1" style="width:100%;border:none;background:transparent;font-size:13px;text-align:right;outline:none;font-family:inherit;" oninput="app.recalcCNBudgetRow(1)" id="cn_freq_1"></td>
@@ -3367,7 +3620,7 @@
                                         </tbody>
                                         <tfoot>
                                             <tr style="background:#D1FAE5;">
-                                                <td colspan="6" style="padding:10px 12px;border:1px solid #A7F3D0;font-weight:700;color:#065F46;">Total Estimated Cost</td>
+                                                <td colspan="3" style="padding:10px 12px;border:1px solid #A7F3D0;font-weight:700;color:#065F46;">Total Estimated Cost</td><td class="cnPj" style="display:none;border:1px solid #A7F3D0;"></td><td colspan="3" style="border:1px solid #A7F3D0;"></td>
                                                 <td style="padding:10px 12px;border:1px solid #A7F3D0;text-align:right;font-weight:700;color:#047857;font-size:15px;" id="cnBudgetTotal">₦0.00</td>
                                                 <td style="border:1px solid #A7F3D0;"></td>
                                             </tr>
@@ -3378,6 +3631,7 @@
                                 <div style="padding:10px 20px;background:#F0FDF4;border-top:1px solid #A7F3D0;font-size:13px;font-weight:600;color:#6B7280;" id="cnBudgetStatusBar">Fill in budget lines above — the total will auto-calculate</div>
                             </div>
                         </div>
+                        <div class="form-group full-width" id="cnProjSummary"></div>
                         <div class="form-group">
                             <label>Upload Budget Document <span style="font-size:12px;color:#6B7280;">(Optional)</span></label>
                             <div class="file-upload-area" id="cnBudgetUploadArea" onclick="document.getElementById('cnBudgetFile').click()"><p>📎 Click to attach budget/ToR document</p><span class="form-hint">PDF, XLSX, DOCX, JPG — Max 5MB</span></div>
@@ -3422,7 +3676,7 @@
                         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:16px;">
                             ${row('Activity', cn.activityTitle)}
                             ${row('Requested By', cn.staffName)}
-                            ${row('Project', cn.projectCode)}
+                            ${row('Project', this._splitOf(cn) ? this._projCodes(cn).map(c => c + ' ' + Math.round(this._splitFraction(cn, c) * 1000) / 10 + '%').join(' + ') : cn.projectCode)}
                             ${row('Destination', t.destination)}
                             ${row('Proposed Route', t.route)}
                             ${row('Type of Travel', t.travelType)}
@@ -3658,11 +3912,6 @@
                 // the database). Staff only get a yes/no: budget figures are not shown to them.
                 // A corrected note only needs checking for any increase over its earlier amount.
                 const editing = this._editingCN;
-                const toCheck = editing ? Math.max(0, amount - Number(editing.estimatedCost || 0)) : amount;
-                if (toCheck > 0 && await this._canSubmitAgainst(editing ? editing.projectCode : formData.get('projectCode'), toCheck) === false) {
-                    alert('This concept note cannot be submitted against this budget line.');
-                    return;
-                }
                 // A line with an amount but no description used to count in the total and then vanish from the saved breakdown
                 const rowsB = [...document.querySelectorAll('#cnBudgetBody tr')].map((row, i) => { const k = (row.id.match(/cnRow_(\d+)/) || [])[1]; return { k, i: i + 1, d: (document.getElementById('cn_desc_' + k)?.value || '').trim(), a: parseFloat(document.getElementById('cn_amt_' + k)?.value) || 0 }; }).filter(x => x.k);
                 const noDesc = rowsB.find(x => x.a > 0 && !x.d), noAmt = rowsB.find(x => x.d && !(x.a > 0));
@@ -3680,6 +3929,17 @@
                     document.getElementById('cn_cat_' + uncategorised[0].id.replace('cnRow_', ''))?.focus();
                     return;
                 }
+                const pj = this._cnProjCheck(amount); if (pj === false) return;
+                const split = pj && pj.projectSplit;
+                const mainCode = editing ? editing.projectCode : formData.get('projectCode');
+                const now_ = { projectCode: mainCode, projectSplit: split };
+                for (const code of this._projCodes(now_)) {
+                    const toCheck = Math.round((this._partOf(now_, code, amount) - (editing ? this._partOf(editing, code, editing.estimatedCost) : 0)) * 100) / 100;
+                    if (toCheck > 0 && await this._canSubmitAgainst(code, toCheck) === false) {
+                        alert(split ? 'This concept note cannot be submitted: the share on ' + code + ' does not fit that project.' : 'This concept note cannot be submitted against this budget line.');
+                        return;
+                    }
+                }
                 if (formData.get('travelRequired') === 'yes' && !app._travelDetails) {
                     alert('You indicated this activity involves travel.\n\nPlease enter the travel details before submitting — they are needed for security clearance.');
                     this._showTravelModal(); return;
@@ -3693,7 +3953,7 @@
                 if (!sigData) return; // user cancelled
 
                 const submitBtn = form.querySelector('[type="submit"]');
-                if (editing) { await this._resubmitReturnedCN(editing, formData, amount, sigData, submitBtn); return; }
+                if (editing) { await this._resubmitReturnedCN(editing, formData, amount, sigData, submitBtn, pj); return; }
                 if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Submitting...'; }
                 try {
                     // If the submitter is the Budget Owner, route directly to ED (can't self-approve)
@@ -3702,6 +3962,7 @@
                     // Collect budget line items as text for storage
                     const budgetLinesText = this.getCNBudgetLinesText();
                     const conceptNote = { refNumber: 'CN' + Date.now(), staffName: this.currentUser, projectCode: formData.get('projectCode'), costClassification: formData.get('costClassification') || null, activityTitle: formData.get('activityTitle'), objective: formData.get('objective'), description: formData.get('description'), estimatedCost: amount, budgetBreakdown: budgetLinesText || null, implementation_date: formData.get('implementation_date') || null, requiresProcurement: formData.get('requiresProcurement'), travelRequired: formData.get('travelRequired') || 'no', travelDetailsJson: (formData.get('travelRequired') === 'yes' && app._travelDetails) ? JSON.stringify(app._travelDetails) : null, securityStatus: (formData.get('travelRequired') === 'yes') ? 'pending' : null, status: 'pending', currentApprover: firstApprover, submittedDate: new Date().toISOString(), staffSignatureData: sigData, staffSignedAt: new Date().toISOString() };
+                    if (pj) Object.assign(conceptNote, pj);
                     const { data, error } = await supabaseClient.from('concept_notes').insert([conceptNote]).select();
                     if (error) throw error;
                     // Upload optional budget document
@@ -3720,15 +3981,14 @@
                             await this.createNotification(bo, `New concept note ${data[0].refNumber} submitted by ${this.currentUser} for review.`, 'info', data[0].refNumber);
                         }
                     }
-                    await this._logAudit('concept_notes', data[0].refNumber, 'submitted', `Submitted by ${this.currentUser}. Activity: ${escHtml(conceptNote.activityTitle)}. Amount: ₦${Number(conceptNote.estimatedCost).toLocaleString()}. Project: ${conceptNote.projectCode}. Requires procurement: ${conceptNote.requiresProcurement}. Sent to: ${firstApprover}.`);
+                    await this._logAudit('concept_notes', data[0].refNumber, 'submitted', `Submitted by ${this.currentUser}. Activity: ${escHtml(conceptNote.activityTitle)}. Amount: ₦${Number(conceptNote.estimatedCost).toLocaleString()}. Project: ${this._projLabel(conceptNote)}. Requires procurement: ${conceptNote.requiresProcurement}. Sent to: ${firstApprover}.`);
                     alert('Concept note submitted successfully!'); this.showView('dashboard');
                 } catch (error) { console.error('Submit error:', error); alert('Error submitting concept note: ' + error.message); if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Submit Concept Note'; } }
             },
             
             // ── BO approve button renderer (avoids nested backtick syntax error) ──
             _renderBOApproveButtons(cn) {
-                const proj = this.data.projects.find(p => p.code === cn.projectCode);
-                const lim = (proj && proj.budgetLimit_bo) || 1000000;
+                const lim = this._boLimit(cn);
                 const ref = cn.refNumber;
                 const procSuffix = cn.requiresProcurement === 'yes' ? ' → Procurement' : '';
                 if (cn.estimatedCost <= lim) {
@@ -3816,9 +4076,10 @@
                 if (!tbody) return;
                 const row = document.createElement('tr');
                 row.id = 'cnRow_' + id;
-                row.innerHTML = `<td style="padding:8px 12px;border:1px solid #A7F3D0;color:#6B7280;font-weight:600;">${id}</td><td style="padding:6px 8px;border:1px solid #A7F3D0;"><input type="text" placeholder="Budget line description" style="width:100%;border:none;background:transparent;font-size:13px;outline:none;font-family:inherit;" oninput="app.recalcCNBudgetRow(${id}); app._suggestCNCategory(${id})" id="cn_desc_${id}"></td><td style="padding:6px 8px;border:1px solid #A7F3D0;">${app._cnCategorySelect(id)}</td><td style="padding:6px 8px;border:1px solid #A7F3D0;"><input type="number" min="0" step="0.01" placeholder="0" style="width:100%;border:none;background:transparent;font-size:13px;text-align:right;outline:none;font-family:inherit;" oninput="app.recalcCNBudgetRow(${id})" id="cn_amt_${id}"></td><td style="padding:6px 8px;border:1px solid #A7F3D0;"><input type="number" min="1" step="1" value="1" style="width:100%;border:none;background:transparent;font-size:13px;text-align:right;outline:none;font-family:inherit;" oninput="app.recalcCNBudgetRow(${id})" id="cn_qty_${id}"></td><td style="padding:6px 8px;border:1px solid #A7F3D0;"><input type="number" min="1" step="1" value="1" style="width:100%;border:none;background:transparent;font-size:13px;text-align:right;outline:none;font-family:inherit;" oninput="app.recalcCNBudgetRow(${id})" id="cn_freq_${id}"></td><td style="padding:8px 12px;border:1px solid #A7F3D0;text-align:right;font-weight:600;" id="cn_total_${id}">0.00</td><td style="padding:8px 12px;border:1px solid #A7F3D0;text-align:center;"><button type="button" onclick="app.removeCNBudgetRow(${id})" style="background:none;border:none;color:#EF4444;cursor:pointer;font-size:16px;">✕</button></td>`;
+                row.innerHTML = `<td style="padding:8px 12px;border:1px solid #A7F3D0;color:#6B7280;font-weight:600;">${id}</td><td style="padding:6px 8px;border:1px solid #A7F3D0;"><input type="text" placeholder="Budget line description" style="width:100%;border:none;background:transparent;font-size:13px;outline:none;font-family:inherit;" oninput="app.recalcCNBudgetRow(${id}); app._suggestCNCategory(${id})" id="cn_desc_${id}"></td><td style="padding:6px 8px;border:1px solid #A7F3D0;">${app._cnCategorySelect(id)}</td><td class="cnPj" id="cn_pj_${id}" style="display:none;padding:6px 8px;border:1px solid #A7F3D0;"></td><td style="padding:6px 8px;border:1px solid #A7F3D0;"><input type="number" min="0" step="0.01" placeholder="0" style="width:100%;border:none;background:transparent;font-size:13px;text-align:right;outline:none;font-family:inherit;" oninput="app.recalcCNBudgetRow(${id})" id="cn_amt_${id}"></td><td style="padding:6px 8px;border:1px solid #A7F3D0;"><input type="number" min="1" step="1" value="1" style="width:100%;border:none;background:transparent;font-size:13px;text-align:right;outline:none;font-family:inherit;" oninput="app.recalcCNBudgetRow(${id})" id="cn_qty_${id}"></td><td style="padding:6px 8px;border:1px solid #A7F3D0;"><input type="number" min="1" step="1" value="1" style="width:100%;border:none;background:transparent;font-size:13px;text-align:right;outline:none;font-family:inherit;" oninput="app.recalcCNBudgetRow(${id})" id="cn_freq_${id}"></td><td style="padding:8px 12px;border:1px solid #A7F3D0;text-align:right;font-weight:600;" id="cn_total_${id}">0.00</td><td style="padding:8px 12px;border:1px solid #A7F3D0;text-align:center;"><button type="button" onclick="app.removeCNBudgetRow(${id})" style="background:none;border:none;color:#EF4444;cursor:pointer;font-size:16px;">✕</button></td>`;
                 tbody.appendChild(row);
                 app.renumberCNBudgetRows();
+                if ((app._cnExtra || []).length) app._cnProjRender();
             },
             removeCNBudgetRow(id) {
                 const tbody = document.getElementById('cnBudgetBody');
@@ -3850,6 +4111,7 @@
                 const hiddenInput = document.getElementById('estimatedCost');
                 if (totalEl) totalEl.textContent = '₦' + fmt(total);
                 if (hiddenInput) hiddenInput.value = total.toFixed(2);
+                if ((app._cnExtra || []).length) app._cnProjSummary();
                 if (statusBar) {
                     if (total > 0) {
                         statusBar.style.background = '#ECFDF5'; statusBar.style.color = '#047857';
@@ -4230,6 +4492,7 @@
                         <div style="margin-top:10px;padding-top:10px;border-top:1px dashed #A7F3D0;font-size:12px;">
                             Do some of the remaining items need to be bought by Procurement (vendor, PO) instead of paid to you?
                             <button type="button" class="btn btn-secondary" onclick="app.openProcurementRequestForm('${cn.refNumber}')" style="margin-left:6px;font-size:12px;padding:6px 12px;">🛒 Send items to Procurement</button></div>`;
+                    if (this._itemsDiffer(cn)) contentDiv.innerHTML += `<div style="margin-top:10px;padding-top:10px;border-top:1px dashed #A7F3D0;"><div style="font-weight:700;margin-bottom:6px;">Which items is this payment for? <span class="required">*</span></div>${this._linePicker(cn, 'payLines', [], '')}</div>`;
                     const amtInput = document.getElementById('amount');
                     if (amtInput) amtInput.max = free;
                 }
@@ -4359,14 +4622,14 @@
                 try {
                     const { data: reqs, error } = await supabaseClient.from('procurement_requests').select('*').eq('status', 'pending').order('created_at', { ascending: true });
                     if (error || !reqs || !reqs.length) return '';
-                    const { data: cns } = await supabaseClient.from('concept_notes').select('refNumber,activityTitle,projectCode,estimatedCost,poNumber,grrNumber').in('refNumber', [...new Set(reqs.map(r => r.concept_note_ref))]);
+                    const { data: cns } = await supabaseClient.from('concept_notes').select('refNumber,activityTitle,projectCode,projectSplit,estimatedCost,poNumber,grrNumber').in('refNumber', [...new Set(reqs.map(r => r.concept_note_ref))]);
                     const cm = {}; (cns || []).forEach(c => cm[c.refNumber] = c);
                     return `<div style="background:#FFF8E1;border:2px solid #F59E0B;border-radius:12px;padding:20px;margin-bottom:28px;">
                         <h3 style="font-family:'Plus Jakarta Sans', sans-serif;margin-bottom:6px;color:#92400E;">🛒 Staff requests for Procurement to buy (${reqs.length})</h3>
                         <p style="font-size:13px;color:#92400E;margin-bottom:14px;">The amount is held on the concept note until you decide. <b>Procurement will buy</b> sends the concept note to your queue for a PO (capped at the held amount). <b>Release</b> lets the staff member request payment as normal.</p>
                         <div class="table-container"><table><thead><tr><th>Concept note</th><th>Staff</th><th>Items</th><th>Amount held</th><th>Date</th><th>Action</th></tr></thead><tbody>
                         ${reqs.map(r => { const c = cm[r.concept_note_ref] || {}; return `<tr>
-                            <td><a href="#" onclick="app.viewConceptNoteDetails('${r.concept_note_ref}');return false;">${r.concept_note_ref}</a><div style="font-size:11px;color:#777;">${escHtml(c.activityTitle || '')} · ${escHtml(c.projectCode || '')}</div></td>
+                            <td><a href="#" onclick="app.viewConceptNoteDetails('${r.concept_note_ref}');return false;">${r.concept_note_ref}</a><div style="font-size:11px;color:#777;">${escHtml(c.activityTitle || '')} · ${this._projLabel(c)}</div></td>
                             <td>${escHtml(r.staff_name)}</td><td>${escHtml(r.items)}${r.justification ? `<div style="font-size:11px;color:#777;">${escHtml(r.justification)}</div>` : ''}</td>
                             <td style="font-weight:700;">₦${Number(r.amount).toLocaleString()}</td><td>${new Date(r.created_at).toLocaleDateString('en-NG')}</td>
                             <td>${c.poNumber ? `<div style="font-size:11px;color:#5B21B6;max-width:220px;margin-bottom:6px;">Has PO ${escHtml(c.poNumber)}. ${c.grrNumber ? 'Once its vendor is paid, you can start a new PO for these items.' : 'Its goods have not been received yet: finish it first, or release.'}</div><button class="action-btn approve" onclick="app._decideProcReq(${r.id},'accept','${escHtml(c.poNumber)}')" style="margin-bottom:6px;">🛒 Procurement will buy: new PO</button>` : `<button class="action-btn approve" onclick="app._decideProcReq(${r.id},'accept')" style="margin-bottom:6px;">🛒 Procurement will buy</button>`}
@@ -4405,6 +4668,9 @@
                     const bTotal = Math.round(benefRows.reduce((s, r) => s + Number(r.amount || 0), 0) * 100) / 100;
                     if (Math.abs(bTotal - amount) > 0.009) { alert(`The beneficiaries add up to ₦${bTotal.toLocaleString()}, but the payment amount is ₦${amount.toLocaleString()}.\n\nPlease correct the list or the amount before submitting.`); return; }
                 }
+                const payLines = conceptNote && this._itemsDiffer(conceptNote) ? this._pickedLines('payLines') : null;
+                if (payLines && !payLines.length) { alert('Tick which items this payment is for. That decides which project pays.'); return; }
+                if (payLines) { const cap = this._itemsOf(conceptNote).filter(i => payLines.includes(Number(i.line))).reduce((t, i) => t + Number(i.amount), 0); if (amount > cap + 0.01) { alert(`The items you ticked were approved for ₦${cap.toLocaleString()}, but you asked for ₦${amount.toLocaleString()}. Tick the other items this payment covers, or lower the amount.`); return; } }
                 if (!benefRows.length && !this.validateAccountNumber(accountNumber)) { this.showError('accountNumber', 'Account number must be exactly 10 digits'); return; }
                 try {
                     submitBtn.disabled = true; submitBtn.textContent = 'Uploading...';
@@ -4412,6 +4678,7 @@
                     let beneficiaryFileData = null;
                     if (file) beneficiaryFileData = await this.uploadFile(file, 'beneficiaries');
                     const payment = { retirementresponsibility: 'staff', beneficiaryCount: benefRows.length || null, refNumber: 'PAY' + Date.now(), conceptNoteId: parseInt(formData.get('conceptNoteId')), staffName: this.currentUser, amount, paymentMethod: formData.get('paymentMethod'), justification: formData.get('justification'), accountName: formData.get('accountName'), accountNumber, bankName: formData.get('bankName'), beneficiaryFileUrl: beneficiaryFileData?.url, beneficiaryFileName: beneficiaryFileData?.fileName, status: 'pending', requestDate: new Date().toISOString(), conceptNoteRef: conceptNote?.refNumber, projectCode: conceptNote?.projectCode };
+                    if (payLines) payment.cnLines = payLines;
                     const { data, error } = await supabaseClient.from('payments').insert([payment]).select();
                     if (error) throw error;
                     this.data.payments.unshift(data[0]); this.clearCache();
@@ -5099,7 +5366,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                                     '<td style="font-weight:600;">' + cn.refNumber + '</td>' +
                                     '<td>' + cn.staffName + '</td>' +
                                     '<td>' + cn.activityTitle + '</td>' +
-                                    '<td>' + cn.projectCode + '</td>' +
+                                    '<td>' + app._projLabel(cn) + '</td>' +
                                     '<td>₦' + base.toLocaleString() + (Math.abs(base - Number(cn.estimatedCost)) > 0.01 ? '<div style="font-size:11px;color:#6B7280;">sent to Procurement (note total ₦' + Number(cn.estimatedCost).toLocaleString() + ')</div>' : '') + '</td>' +
                                     '<td style="font-weight:600;color:#C62626;">₦' + Number(cn.actualProcurementCost).toLocaleString() + '</td>' +
                                     '<td><span style="background:#FFEBEE;color:#B71C1C;padding:3px 10px;border-radius:10px;font-size:11px;font-weight:700;">+' + over + '%</span></td>' +
@@ -5127,7 +5394,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                             <td style="font-weight:600;">${cn.refNumber}</td>
                             <td>${cn.staffName}</td>
                             <td style="max-width:160px;font-size:12px;">${escHtml(cn.activityTitle)}</td>
-                            <td>${cn.projectCode}</td>
+                            <td>${app._projLabel(cn)}</td>
                             <td style="font-weight:600;color:#285B3C;">${cn.poNumber}</td>
                             <td style="font-weight:600;">₦${Number(cn.actualProcurementCost||cn.estimatedCost).toLocaleString()}</td>
                             <td style="font-size:12px;">${cn.procurementComplete ? new Date(cn.procurementComplete).toLocaleDateString('en-NG') : '—'}</td>
@@ -5137,10 +5404,10 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                         </tr>`).join('')}
                         </tbody></table></div>
                     </div>` : ''}
-                    ${exceptionQueue.length > 0 ? `<h3 style="margin-bottom: 16px; font-family: 'Plus Jakarta Sans', sans-serif;">⚖️ 3-Quote Exceptions Awaiting Your Approval (${exceptionQueue.length})</h3><div class="table-container" style="margin-bottom: 32px;"><table><thead><tr><th>Concept Note</th><th>Project</th><th>Activity</th><th>Amount</th><th>Requested By</th><th>Reason Given</th><th>Actions</th></tr></thead><tbody>${exceptionQueue.map(cn => `<tr><td>${cn.refNumber}</td><td>${cn.projectCode||'—'}</td><td style="max-width:200px;">${escHtml(cn.activityTitle)}</td><td style="font-weight:600;">₦${Number(cn.estimatedCost||0).toLocaleString()}</td><td>${cn.quoteExceptionRequestedBy||'—'}</td><td style="max-width:280px;font-size:12px;">${escHtml(cn.quoteExceptionReason||'—')}</td><td style="display:flex;flex-direction:column;gap:6px;"><button class="action-btn" onclick="app.viewConceptNoteDetails('${cn.refNumber}')" style="min-width:130px;border-color:var(--primary);color:var(--primary);font-size:12px;">📄 View Details</button><button class="action-btn approve" onclick="app.resolveQuoteException('${cn.refNumber}', true)" style="min-width:130px;font-size:12px;">✓ Approve</button><button class="action-btn reject" onclick="app.resolveQuoteException('${cn.refNumber}', false)" style="min-width:130px;font-size:12px;">✗ Decline</button></td></tr>`).join('')}</tbody></table></div>` : ''}
-                    ${poQueue.length > 0 ? `<h3 style="margin-bottom: 16px; font-family: 'Plus Jakarta Sans', sans-serif;">🛒 Purchase Orders — Finance Confirmation (${poQueue.length})</h3>${(poConfirmedCount > 0 || poLegacyCount > 0) ? `<p style="font-size:12px;color:var(--text-muted);margin:-8px 0 12px;">${[poConfirmedCount > 0 ? `${poConfirmedCount} already confirmed` : '', poLegacyCount > 0 ? `${poLegacyCount} legacy PO${poLegacyCount!==1?'s':''} raised under the old flow` : ''].filter(Boolean).join(' · ')} — not listed.</p>` : ''}<div class="table-container" style="margin-bottom: 32px;"><table><thead><tr><th>PO Number</th><th>Concept Note</th><th>Project</th><th>Requester</th><th>Activity</th><th>Amount</th><th>Raised</th><th>Actions</th></tr></thead><tbody>${poQueue.map(cn => { let vs=[]; try { if (cn.vendorsJson) vs=JSON.parse(cn.vendorsJson); } catch(e){} const tot=vs.reduce((s,v)=>s+(Number(v.amount||0)*(v.qty||1)),0)||cn.estimatedCost||0; return `<tr id="poq_${cn.refNumber}"><td style="font-weight:700;color:var(--primary);">${cn.poNumber}</td><td>${cn.refNumber}</td><td>${cn.projectCode||'—'}</td><td>${cn.staffName}</td><td style="max-width:220px;">${escHtml(cn.activityTitle)}</td><td style="font-weight:600;">₦${tot.toLocaleString()}</td><td style="font-size:12px;">${cn.poGeneratedAt ? new Date(cn.poGeneratedAt).toLocaleDateString('en-NG') : '—'}</td><td style="display:flex;flex-direction:column;gap:6px;"><button class="action-btn" onclick="app.viewConceptNoteDetails('${cn.refNumber}')" style="min-width:140px;border-color:var(--primary);color:var(--primary);font-size:12px;">📄 View Concept Note</button><button class="action-btn" onclick="app._previewPODraft('${cn.refNumber}')" style="min-width:140px;border-color:#059669;color:#059669;font-size:12px;">🛒 View PO</button><span id="poqact_${cn.refNumber}"><button class="action-btn approve" onclick="app._financeSignPO('${cn.refNumber}')" style="min-width:140px;font-size:12px;">✍️ Confirm PO</button></span></td></tr>`; }).join('')}</tbody></table></div>` : ''}
+                    ${exceptionQueue.length > 0 ? `<h3 style="margin-bottom: 16px; font-family: 'Plus Jakarta Sans', sans-serif;">⚖️ 3-Quote Exceptions Awaiting Your Approval (${exceptionQueue.length})</h3><div class="table-container" style="margin-bottom: 32px;"><table><thead><tr><th>Concept Note</th><th>Project</th><th>Activity</th><th>Amount</th><th>Requested By</th><th>Reason Given</th><th>Actions</th></tr></thead><tbody>${exceptionQueue.map(cn => `<tr><td>${cn.refNumber}</td><td>${this._projLabel(cn)||'—'}</td><td style="max-width:200px;">${escHtml(cn.activityTitle)}</td><td style="font-weight:600;">₦${Number(cn.estimatedCost||0).toLocaleString()}</td><td>${cn.quoteExceptionRequestedBy||'—'}</td><td style="max-width:280px;font-size:12px;">${escHtml(cn.quoteExceptionReason||'—')}</td><td style="display:flex;flex-direction:column;gap:6px;"><button class="action-btn" onclick="app.viewConceptNoteDetails('${cn.refNumber}')" style="min-width:130px;border-color:var(--primary);color:var(--primary);font-size:12px;">📄 View Details</button><button class="action-btn approve" onclick="app.resolveQuoteException('${cn.refNumber}', true)" style="min-width:130px;font-size:12px;">✓ Approve</button><button class="action-btn reject" onclick="app.resolveQuoteException('${cn.refNumber}', false)" style="min-width:130px;font-size:12px;">✗ Decline</button></td></tr>`).join('')}</tbody></table></div>` : ''}
+                    ${poQueue.length > 0 ? `<h3 style="margin-bottom: 16px; font-family: 'Plus Jakarta Sans', sans-serif;">🛒 Purchase Orders — Finance Confirmation (${poQueue.length})</h3>${(poConfirmedCount > 0 || poLegacyCount > 0) ? `<p style="font-size:12px;color:var(--text-muted);margin:-8px 0 12px;">${[poConfirmedCount > 0 ? `${poConfirmedCount} already confirmed` : '', poLegacyCount > 0 ? `${poLegacyCount} legacy PO${poLegacyCount!==1?'s':''} raised under the old flow` : ''].filter(Boolean).join(' · ')} — not listed.</p>` : ''}<div class="table-container" style="margin-bottom: 32px;"><table><thead><tr><th>PO Number</th><th>Concept Note</th><th>Project</th><th>Requester</th><th>Activity</th><th>Amount</th><th>Raised</th><th>Actions</th></tr></thead><tbody>${poQueue.map(cn => { let vs=[]; try { if (cn.vendorsJson) vs=JSON.parse(cn.vendorsJson); } catch(e){} const tot=vs.reduce((s,v)=>s+(Number(v.amount||0)*(v.qty||1)),0)||cn.estimatedCost||0; return `<tr id="poq_${cn.refNumber}"><td style="font-weight:700;color:var(--primary);">${cn.poNumber}</td><td>${cn.refNumber}</td><td>${this._projLabel(cn)||'—'}</td><td>${cn.staffName}</td><td style="max-width:220px;">${escHtml(cn.activityTitle)}</td><td style="font-weight:600;">₦${tot.toLocaleString()}</td><td style="font-size:12px;">${cn.poGeneratedAt ? new Date(cn.poGeneratedAt).toLocaleDateString('en-NG') : '—'}</td><td style="display:flex;flex-direction:column;gap:6px;"><button class="action-btn" onclick="app.viewConceptNoteDetails('${cn.refNumber}')" style="min-width:140px;border-color:var(--primary);color:var(--primary);font-size:12px;">📄 View Concept Note</button><button class="action-btn" onclick="app._previewPODraft('${cn.refNumber}')" style="min-width:140px;border-color:#059669;color:#059669;font-size:12px;">🛒 View PO</button><span id="poqact_${cn.refNumber}"><button class="action-btn approve" onclick="app._financeSignPO('${cn.refNumber}')" style="min-width:140px;font-size:12px;">✍️ Confirm PO</button></span></td></tr>`; }).join('')}</tbody></table></div>` : ''}
                     ${securityQueue.length > 0 ? `<h3 style="margin-bottom: 16px; font-family: 'Plus Jakarta Sans', sans-serif;">🛡️ Travel Awaiting Security Clearance (${securityQueue.length})</h3><div class="table-container" style="margin-bottom: 32px;"><table><thead><tr><th>Ref</th><th>Staff</th><th>Activity</th><th>Destination</th><th>Dates</th><th>Travellers</th><th>Actions</th></tr></thead><tbody>${securityQueue.map(cn => { let t={}; try { if (cn.travelDetailsJson) t = JSON.parse(cn.travelDetailsJson); } catch(e){} return `<tr><td>${cn.refNumber}</td><td>${cn.staffName}</td><td>${escHtml(cn.activityTitle)}</td><td>${escHtml(t.destination||'—')}</td><td style="font-size:12px;">${t.departDate||'—'} → ${t.returnDate||'—'}</td><td style="text-align:center;">${t.travellers||'—'}</td><td><button class="action-btn approve" onclick="app.showSecurityReview('${cn.refNumber}')" style="min-width:150px;">🛡️ Review &amp; Clear</button></td></tr>`; }).join('')}</tbody></table></div>` : ''}
-                    ${pendingConceptNotes.length > 0 ? `<h3 style="margin-bottom: 16px; font-family: 'Plus Jakarta Sans', sans-serif;">Concept Notes (${pendingConceptNotes.length})</h3><div class="table-container" style="margin-bottom: 32px;"><table><thead><tr><th>Ref</th><th>Staff</th><th>Activity</th><th>Project</th><th>Amount</th><th>Submitted</th><th>Actions</th></tr></thead><tbody>${pendingConceptNotes.map(cn => `<tr><td>${cn.refNumber}</td><td>${cn.staffName}</td><td>${escHtml(cn.activityTitle)}${cn.referredReason && cn.currentApprover !== 'procurement' ? '<div style="margin-top:6px;background:#FFF3E0;border:1px solid #FFB74D;border-radius:6px;padding:6px 8px;font-size:11px;color:#E65100;"><b>Referred back by Procurement</b> (' + escHtml(cn.referredBy || '') + '): ' + escHtml(cn.referredReason) + '</div>' : ''}${cn.returnCount && cn.currentApprover !== 'procurement' ? '<div style="margin-top:6px;background:#EFF6FF;border:1px solid #93C5FD;border-radius:6px;padding:6px 8px;font-size:11px;color:#1E40AF;"><b>Corrected and resubmitted' + (cn.returnCount > 1 ? ' (' + cn.returnCount + 'x)' : '') + '</b> ' + (cn.returnedBy === cn.staffName ? 'after ' + escHtml(cn.staffName) + ' took it back to edit' : 'after ' + escHtml(cn.returnedBy || 'Procurement') + ' sent it back' + (cn.returnReason ? ': "' + escHtml(cn.returnReason) + '"' : '')) + '. <a href="#" onclick="app.viewConceptNoteDetails(\'' + cn.refNumber + '\');return false;" style="color:#1E40AF;font-weight:700;">See what changed ›</a></div>' : ''}</td><td>${cn.projectCode}</td><td>₦${cn.estimatedCost.toLocaleString()}</td><td>${new Date(cn.submittedDate).toLocaleDateString()}</td><td><button class="action-btn" onclick="app.viewConceptNoteDetails('${cn.refNumber}')" style="min-width:120px;margin-bottom:8px;border-color:var(--primary);color:var(--primary);">📄 View Details</button><br>${role === 'budgetOwner' && cn.staffName !== this.currentUser ? `${app._renderBOApproveButtons(cn)}` : role === 'ed' ? `<button class="action-btn approve" onclick="app.approveConceptNote('${cn.refNumber}', 'ed_approve')">✓ ${cn.boPreApprovedAt ? 'Counter-Sign & Approve' : 'Approve'}${cn.requiresProcurement === 'yes' ? ' → Procurement' : ''}</button>${cn.boPreApprovedAt ? `<div style="font-size:11px;color:#059669;margin-top:4px;">✓ BO pre-approved on ${new Date(cn.boPreApprovedAt).toLocaleDateString('en-NG')}</div>` : ''}` : role === 'procurement' ? app._renderProcurementActions(cn) + app._procReturnButtons(cn) : ''}${role !== 'procurement' ? '<button class="action-btn reject" onclick="app.rejectConceptNote(\'' + cn.refNumber + '\')">✗ Reject</button>' : ''}${['budgetOwner', 'ed'].includes(role) && cn.status === 'pending' && cn.currentApprover === role && cn.staffName !== this.currentUser ? '<button class="action-btn" onclick="app.approverReturnCN(\'' + cn.refNumber + '\')" style="border-color:#B45309;color:#B45309;">↩ Send back for correction</button>' : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}
+                    ${pendingConceptNotes.length > 0 ? `<h3 style="margin-bottom: 16px; font-family: 'Plus Jakarta Sans', sans-serif;">Concept Notes (${pendingConceptNotes.length})</h3><div class="table-container" style="margin-bottom: 32px;"><table><thead><tr><th>Ref</th><th>Staff</th><th>Activity</th><th>Project</th><th>Amount</th><th>Submitted</th><th>Actions</th></tr></thead><tbody>${pendingConceptNotes.map(cn => `<tr><td>${cn.refNumber}</td><td>${cn.staffName}</td><td>${escHtml(cn.activityTitle)}${cn.referredReason && cn.currentApprover !== 'procurement' ? '<div style="margin-top:6px;background:#FFF3E0;border:1px solid #FFB74D;border-radius:6px;padding:6px 8px;font-size:11px;color:#E65100;"><b>Referred back by Procurement</b> (' + escHtml(cn.referredBy || '') + '): ' + escHtml(cn.referredReason) + '</div>' : ''}${cn.returnCount && cn.currentApprover !== 'procurement' ? '<div style="margin-top:6px;background:#EFF6FF;border:1px solid #93C5FD;border-radius:6px;padding:6px 8px;font-size:11px;color:#1E40AF;"><b>Corrected and resubmitted' + (cn.returnCount > 1 ? ' (' + cn.returnCount + 'x)' : '') + '</b> ' + (cn.returnedBy === cn.staffName ? 'after ' + escHtml(cn.staffName) + ' took it back to edit' : 'after ' + escHtml(cn.returnedBy || 'Procurement') + ' sent it back' + (cn.returnReason ? ': "' + escHtml(cn.returnReason) + '"' : '')) + '. <a href="#" onclick="app.viewConceptNoteDetails(\'' + cn.refNumber + '\');return false;" style="color:#1E40AF;font-weight:700;">See what changed ›</a></div>' : ''}</td><td>${app._projLabel(cn)}</td><td>₦${cn.estimatedCost.toLocaleString()}</td><td>${new Date(cn.submittedDate).toLocaleDateString()}</td><td><button class="action-btn" onclick="app.viewConceptNoteDetails('${cn.refNumber}')" style="min-width:120px;margin-bottom:8px;border-color:var(--primary);color:var(--primary);">📄 View Details</button><br>${role === 'budgetOwner' && cn.staffName !== this.currentUser ? `${app._renderBOApproveButtons(cn)}` : role === 'ed' ? `<button class="action-btn approve" onclick="app.approveConceptNote('${cn.refNumber}', 'ed_approve')">✓ ${cn.boPreApprovedAt ? 'Counter-Sign & Approve' : 'Approve'}${cn.requiresProcurement === 'yes' ? ' → Procurement' : ''}</button>${cn.boPreApprovedAt ? `<div style="font-size:11px;color:#059669;margin-top:4px;">✓ BO pre-approved on ${new Date(cn.boPreApprovedAt).toLocaleDateString('en-NG')}</div>` : ''}` : role === 'procurement' ? app._renderProcurementActions(cn) + app._procReturnButtons(cn) : ''}${role !== 'procurement' ? '<button class="action-btn reject" onclick="app.rejectConceptNote(\'' + cn.refNumber + '\')">✗ Reject</button>' : ''}${['budgetOwner', 'ed'].includes(role) && cn.status === 'pending' && cn.currentApprover === role && cn.staffName !== this.currentUser ? '<button class="action-btn" onclick="app.approverReturnCN(\'' + cn.refNumber + '\')" style="border-color:#B45309;color:#B45309;">↩ Send back for correction</button>' : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}
                     ${pendingPayments.length > 0 ? `<h3 style="margin-bottom: 16px; font-family: 'Plus Jakarta Sans', sans-serif;">Payment Requests (${pendingPayments.length})</h3><div class="table-container" style="margin-bottom: 32px;"><table><thead><tr><th>Ref</th><th>Staff</th><th>Amount</th><th>Type</th><th>Justification</th><th>Requested</th><th>Actions</th></tr></thead><tbody>${pendingPayments.map(p => `<tr><td>${p.refNumber}</td><td>${p.staffName}</td><td>₦${p.amount.toLocaleString()}</td><td>${p.paymentMethod}</td><td style="max-width:260px;white-space:pre-wrap;font-size:12px;line-height:1.5;">${p.justification ? escHtml(p.justification) : '<span style="color:var(--text-muted);">— none given</span>'}</td><td>${new Date(p.requestDate).toLocaleDateString()}</td><td><button class="action-btn" onclick="app.viewConceptNoteDetails('${p.conceptNoteRef}')" style="min-width:150px;margin-bottom:8px;border-color:var(--primary);color:var(--primary);">📄 View Concept Note</button><br>${Number(p.beneficiaryCount) > 0 ? ((p.status === 'finance_approved' && app.getFinanceStage(app.currentUser) === 'authorizer') ? `<button class="action-btn" onclick="app.viewPaymentBeneficiaries('${p.refNumber}')">👥 Beneficiaries (${p.beneficiaryCount})</button><br>` : `<span style="font-size:11px;color:var(--text-muted);">🔒 ${p.beneficiaryCount} beneficiaries: authorizer only</span><br>`) : ''}${p.beneficiaryFileUrl ? ((p.status === 'finance_approved' && app.getFinanceStage(app.currentUser) === 'authorizer') ? `<button class="action-btn" onclick="app.downloadFile('${p.beneficiaryFileUrl}', '${p.beneficiaryFileName}')">📎 Download Beneficiaries</button><br>` : `<span style="font-size:11px;color:var(--text-muted);">🔒 Beneficiary list: authorizer only</span><br>`) : ''}${(() => { const lc = app.data.conceptNotes.find(c => c.refNumber === p.conceptNoteRef); return lc && lc.procurementInvoiceUrl ? `<button class="action-btn" onclick="app.downloadFile('${lc.procurementInvoiceUrl}','${lc.procurementInvoiceName||'invoice'}')" style="border-color:#0D47A1;color:#0D47A1;">🧾 Procurement Invoice</button><br>` : ''; })()}${app._renderFinancePaymentActions(p)}</td></tr>`).join('')}</tbody></table></div>` : ''}
                     ${pendingRetirements.length > 0 ? `<h3 style="margin-bottom: 16px; font-family: 'Plus Jakarta Sans', sans-serif;">Retirement Submissions (${pendingRetirements.length})</h3><div class="table-container"><table><thead><tr><th>Ref</th><th>Staff</th><th>Payment Ref</th><th>Spent</th><th>Returned</th><th>Submitted</th><th>Actions</th></tr></thead><tbody>${pendingRetirements.map(r => `<tr><td>${r.refNumber}</td><td>${r.staffName}</td><td>${r.paymentRef}</td><td>₦${r.actualSpent.toLocaleString()}</td><td>₦${r.amountReturned.toLocaleString()}</td><td>${new Date(r.submittedDate).toLocaleDateString()}</td><td>${r.receiptFileUrl ? `<button class="action-btn" onclick="app.downloadFile('${r.receiptFileUrl}', '${r.receiptFileName}')" style="min-width:150px;margin-bottom:8px;border-color:var(--primary);color:var(--primary);">📎 Download Receipt</button><br>` : ''}${app._retMoreFiles(r, 'cell')}${r.invoiceFileUrl ? `<button class="action-btn" onclick="app.downloadFile('${r.invoiceFileUrl}', '${r.invoiceFileName}')" style="min-width:150px;margin-bottom:8px;border-color:#7B1FA2;color:#7B1FA2;">🧾 Download Invoice</button><br>` : ''}${r.activityReportFileUrl ? `<button class="action-btn" onclick="app.downloadFile('${r.activityReportFileUrl}', '${escHtml(r.activityReportFileName || 'activity-report')}')" style="min-width:150px;margin-bottom:8px;border-color:#047857;color:#047857;">📝 Activity Report</button><br>` : ''}<button class="action-btn" onclick="app.viewConceptNoteFromPayment('${r.paymentRef}')" style="min-width:150px;margin-bottom:8px;border-color:#7B1FA2;color:#7B1FA2;">📄 View Concept Note</button><br>${app._renderFinanceRetirementActions(r)}</td></tr>`).join('')}</tbody></table></div>` : ''}
                     ${historyCNs.length > 0 ? `<div style="margin-top: 48px; border-top: 2px solid var(--border); padding-top: 32px;"><h3 style="margin-bottom: 6px; font-family: 'Plus Jakarta Sans', sans-serif;">📋 History — Concept Notes I Acted On</h3><p style="color: var(--text-muted); font-size: 13px; margin-bottom: 16px;">${role === 'procurement' ? 'Concept notes you raised a PO or GRR for, returned or referred' : 'All concept notes you have previously approved, rejected, or forwarded'}</p><div class="table-container"><table><thead><tr><th>Ref</th><th>Staff</th><th>Activity</th><th>Project</th><th>Amount</th><th>Outcome</th><th>Date</th><th></th></tr></thead><tbody>${historyCNs.map(cn => { const outcome = role === 'procurement' ? (
@@ -5149,8 +5416,8 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                         : cn.procurementComplete ? { label: 'Sent to Finance', date: cn.procurementComplete, cls: 'status-approved' }
                         : cn.grrNumber ? { label: 'Goods received (GRR)', date: cn.grrGeneratedAt || cn.poGeneratedAt, cls: 'status-approved' }
                         : cn.poNumber ? { label: 'PO raised', date: cn.poGeneratedAt, cls: 'status-pending' }
-                        : { label: cn.status || '—', date: cn.submittedDate, cls: 'status-pending' }) : cn.rejectedBy === this.currentUser ? { label: 'Rejected', date: cn.rejectedDate, cls: 'status-rejected' } : cn.approvedBy === this.currentUser && cn.procurementComplete ? { label: 'Sent to Finance', date: cn.procurementComplete, cls: 'status-approved' } : cn.approvedBy === this.currentUser ? { label: 'Approved', date: cn.approvedDate, cls: 'status-approved' } : cn.boPreApprovedAt && cn.budgetOwnerApprovedBy === this.currentUser ? { label: 'Pre-approved → ED', date: cn.boPreApprovedAt, cls: 'status-pending' } : { label: 'Forwarded to ED', date: cn.forwardedToED, cls: 'status-pending' }; return `<tr><td>${cn.refNumber}</td><td>${cn.staffName}</td><td>${escHtml(cn.activityTitle)}</td><td>${cn.projectCode}</td><td>₦${cn.estimatedCost.toLocaleString()}</td><td><span class="status-badge ${outcome.cls}">${outcome.label}</span></td><td>${outcome.date ? new Date(outcome.date).toLocaleDateString() : '-'}</td><td><button class="action-btn" onclick="app.viewConceptNoteDetails('${cn.refNumber}')" style="min-width:100px;border-color:var(--primary);color:var(--primary);">📄 View</button></td></tr>`; }).join('')}</tbody></table></div></div>` : ''}
-                    ${historyPayments.length > 0 ? `<div style="margin-top: 48px; border-top: 2px solid var(--border); padding-top: 32px;"><h3 style="margin-bottom: 6px; font-family: 'Plus Jakarta Sans', sans-serif;">📋 History — Payments I Processed</h3><p style="color: var(--text-muted); font-size: 13px; margin-bottom: 16px;">All payments you have previously processed or rejected. You can review and download the dossier for any of these.</p><div class="table-container"><table><thead><tr><th>Payment Ref</th><th>CN Ref</th><th>Staff</th><th>Amount</th><th>Project</th><th>Outcome</th><th>Date</th><th>Actions</th></tr></thead><tbody>${historyPayments.map(p => `<tr><td>${p.refNumber}</td><td>${p.conceptNoteRef||'—'}</td><td>${p.staffName}</td><td>₦${Number(p.amount).toLocaleString()}</td><td>${p.projectCode||'—'}</td><td><span class="status-badge ${p.status==='paid'?'status-approved':'status-rejected'}">${p.status==='paid'?'Processed':'Rejected'}</span></td><td>${p.status==='paid'?(p.paidDate?new Date(p.paidDate).toLocaleDateString():'-'):(p.rejectedDate?new Date(p.rejectedDate).toLocaleDateString():'-')}</td><td style="display:flex;flex-direction:column;gap:6px;">${p.conceptNoteRef?`<button class="action-btn" onclick="app.viewConceptNoteDetails('${p.conceptNoteRef}')" style="min-width:90px;border-color:var(--primary);color:var(--primary);">📄 View CN</button><button class="action-btn" onclick="app.downloadConceptNoteFile('${p.conceptNoteRef}')" style="min-width:90px;border-color:#7B1FA2;color:#7B1FA2;">⬇ Dossier</button>`:'—'}${(p.status==='paid' && Number(p.beneficiaryCount) > 0) ? `<button class="action-btn" onclick="app.viewPaymentBeneficiaries('${p.refNumber}')" style="min-width:90px;">👥 Beneficiaries (${p.beneficiaryCount})</button>` : ''}${(p.status==='paid' && p.beneficiaryFileUrl) ? `<button class="action-btn" onclick="app.downloadFile('${p.beneficiaryFileUrl}', '${p.beneficiaryFileName}')" style="min-width:90px;">📎 Beneficiaries</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
+                        : { label: cn.status || '—', date: cn.submittedDate, cls: 'status-pending' }) : cn.rejectedBy === this.currentUser ? { label: 'Rejected', date: cn.rejectedDate, cls: 'status-rejected' } : cn.approvedBy === this.currentUser && cn.procurementComplete ? { label: 'Sent to Finance', date: cn.procurementComplete, cls: 'status-approved' } : cn.approvedBy === this.currentUser ? { label: 'Approved', date: cn.approvedDate, cls: 'status-approved' } : cn.boPreApprovedAt && cn.budgetOwnerApprovedBy === this.currentUser ? { label: 'Pre-approved → ED', date: cn.boPreApprovedAt, cls: 'status-pending' } : { label: 'Forwarded to ED', date: cn.forwardedToED, cls: 'status-pending' }; return `<tr><td>${cn.refNumber}</td><td>${cn.staffName}</td><td>${escHtml(cn.activityTitle)}</td><td>${app._projLabel(cn)}</td><td>₦${cn.estimatedCost.toLocaleString()}</td><td><span class="status-badge ${outcome.cls}">${outcome.label}</span></td><td>${outcome.date ? new Date(outcome.date).toLocaleDateString() : '-'}</td><td><button class="action-btn" onclick="app.viewConceptNoteDetails('${cn.refNumber}')" style="min-width:100px;border-color:var(--primary);color:var(--primary);">📄 View</button></td></tr>`; }).join('')}</tbody></table></div></div>` : ''}
+                    ${historyPayments.length > 0 ? `<div style="margin-top: 48px; border-top: 2px solid var(--border); padding-top: 32px;"><h3 style="margin-bottom: 6px; font-family: 'Plus Jakarta Sans', sans-serif;">📋 History — Payments I Processed</h3><p style="color: var(--text-muted); font-size: 13px; margin-bottom: 16px;">All payments you have previously processed or rejected. You can review and download the dossier for any of these.</p><div class="table-container"><table><thead><tr><th>Payment Ref</th><th>CN Ref</th><th>Staff</th><th>Amount</th><th>Project</th><th>Outcome</th><th>Date</th><th>Actions</th></tr></thead><tbody>${historyPayments.map(p => `<tr><td>${p.refNumber}</td><td>${p.conceptNoteRef||'—'}</td><td>${p.staffName}</td><td>₦${Number(p.amount).toLocaleString()}</td><td>${app._projLabel(p)||'—'}</td><td><span class="status-badge ${p.status==='paid'?'status-approved':'status-rejected'}">${p.status==='paid'?'Processed':'Rejected'}</span></td><td>${p.status==='paid'?(p.paidDate?new Date(p.paidDate).toLocaleDateString():'-'):(p.rejectedDate?new Date(p.rejectedDate).toLocaleDateString():'-')}</td><td style="display:flex;flex-direction:column;gap:6px;">${p.conceptNoteRef?`<button class="action-btn" onclick="app.viewConceptNoteDetails('${p.conceptNoteRef}')" style="min-width:90px;border-color:var(--primary);color:var(--primary);">📄 View CN</button><button class="action-btn" onclick="app.downloadConceptNoteFile('${p.conceptNoteRef}')" style="min-width:90px;border-color:#7B1FA2;color:#7B1FA2;">⬇ Dossier</button>`:'—'}${(p.status==='paid' && Number(p.beneficiaryCount) > 0) ? `<button class="action-btn" onclick="app.viewPaymentBeneficiaries('${p.refNumber}')" style="min-width:90px;">👥 Beneficiaries (${p.beneficiaryCount})</button>` : ''}${(p.status==='paid' && p.beneficiaryFileUrl) ? `<button class="action-btn" onclick="app.downloadFile('${p.beneficiaryFileUrl}', '${p.beneficiaryFileName}')" style="min-width:90px;">📎 Beneficiaries</button>` : ''}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
                     ${historyRetirements.length > 0 ? `<div style="margin-top: 48px; border-top: 2px solid var(--border); padding-top: 32px;"><h3 style="margin-bottom: 6px; font-family: 'Plus Jakarta Sans', sans-serif;">📋 History — Retirements I Reviewed</h3><p style="color: var(--text-muted); font-size: 13px; margin-bottom: 16px;">All retirements you have previously approved or rejected.</p><div class="table-container" style="margin-bottom: 32px;"><table><thead><tr><th>Retirement Ref</th><th>Payment Ref</th><th>Staff</th><th>Amount Spent</th><th>Outcome</th><th>Date</th><th>Actions</th></tr></thead><tbody>${historyRetirements.map(r => { const linkedCN = app.data.conceptNotes.find(c => app.data.payments.find(p => p.refNumber===r.paymentRef && p.conceptNoteRef===c.refNumber)); const cnRef = linkedCN?.refNumber; return `<tr><td>${r.refNumber}</td><td>${r.paymentRef}</td><td>${r.staffName}</td><td>₦${Number(r.actualSpent||0).toLocaleString()}</td><td><span class="status-badge ${r.status==='approved'?'status-approved':'status-rejected'}">${r.status==='approved'?'Approved':'Rejected'}</span></td><td>${r.status==='approved'?(r.approvedDate?new Date(r.approvedDate).toLocaleDateString():'-'):(r.rejectedDate?new Date(r.rejectedDate).toLocaleDateString():'-')}</td><td style="display:flex;flex-direction:column;gap:6px;">${cnRef?`<button class="action-btn" onclick="app.viewConceptNoteDetails('${cnRef}')" style="min-width:90px;border-color:var(--primary);color:var(--primary);">📄 View CN</button><button class="action-btn" onclick="app.downloadConceptNoteFile('${cnRef}')" style="min-width:90px;border-color:#7B1FA2;color:#7B1FA2;">⬇ Dossier</button>`:'—'}</td></tr>`; }).join('')}</tbody></table></div></div>` : ''}`;
 
                 // Safety net: if a confirmation landed since this data was loaded,
@@ -5181,10 +5448,9 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
 
                 // Budget limit check — above limit: BO approves first, then routes to ED for counter-signature
                 if (action !== 'forward_to_ed' && action !== 'reject' && this.data.roles[this.currentUser] === 'budgetOwner') {
-                    const project = this.data.projects.find(p => p.code === cn.projectCode);
-                    const boLimit = project?.budgetLimit_bo || 1000000;
+                    const boLimit = this._boLimit(cn);
                     if (cn.estimatedCost > boLimit && action !== 'ed_approve') {
-                        if (!(await uiConfirm(`This CN (₦${cn.estimatedCost.toLocaleString()}) exceeds your approval limit of ₦${boLimit.toLocaleString()} for project ${cn.projectCode}.\n\nYour approval will be recorded, then it will be sent to the ED for counter-signature.\n\nContinue?`))) return;
+                        if (!(await uiConfirm(`This CN (₦${cn.estimatedCost.toLocaleString()}) exceeds your approval limit of ₦${boLimit.toLocaleString()} for project ${this._projLabel(cn)}.\n\nYour approval will be recorded, then it will be sent to the ED for counter-signature.\n\nContinue?`))) return;
                         action = 'approve_needs_ed';
                     }
                 }
@@ -5259,7 +5525,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                         if (action === 'forward_to_ed') return `Forwarded to ED by ${this.currentUser}. Amount: ₦${cn.estimatedCost.toLocaleString()}. Activity: ${escHtml(cn.activityTitle)}.`;
                         if (action === 'approve_needs_ed') return `Pre-approved by BO ${this.currentUser} (₦${cn.estimatedCost.toLocaleString()} — above limit). Sent to ED for counter-signature.`;
                         if (updates.sentToProcurement) return `Approved by ${this.currentUser} → sent to Procurement. Amount: ₦${cn.estimatedCost.toLocaleString()}. PO: ${updates.poNumber||'N/A'}.`;
-                        if (updates.status === 'approved') return `Approved by ${this.currentUser}. Amount: ₦${cn.estimatedCost.toLocaleString()}. Activity: ${escHtml(cn.activityTitle)}. Project: ${cn.projectCode}.`;
+                        if (updates.status === 'approved') return `Approved by ${this.currentUser}. Amount: ₦${cn.estimatedCost.toLocaleString()}. Activity: ${escHtml(cn.activityTitle)}. Project: ${this._projLabel(cn)}.`;
                         return `Action: ${action} by ${this.currentUser}.`;
                     })());
 
@@ -5399,6 +5665,10 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 });
                 if (pv.requiresProcurement && cn.requiresProcurement && pv.requiresProcurement !== cn.requiresProcurement) rows.push(`<tr><td style="padding:4px 8px;font-weight:600;">Procurement needed</td><td style="padding:4px 8px;color:#B71C1C;text-decoration:line-through;">${pv.requiresProcurement === 'yes' ? 'Yes' : 'No'}</td><td style="padding:4px 8px;color:#1B5E20;font-weight:700;">${cn.requiresProcurement === 'yes' ? 'Yes' : 'No'}</td></tr>`);
                 if (Number(pv.estimatedCost) !== Number(cn.estimatedCost)) rows.push(`<tr><td style="padding:4px 8px;font-weight:600;">Amount</td><td style="padding:4px 8px;color:#B71C1C;text-decoration:line-through;">₦${Number(pv.estimatedCost || 0).toLocaleString()}</td><td style="padding:4px 8px;color:#1B5E20;font-weight:700;">₦${Number(cn.estimatedCost || 0).toLocaleString()}</td></tr>`);
+                const splitTxt = x => { const S = this._splitOf(x); return S ? S.map(e => escHtml(e.project_code + (e.budget_line ? ' ' + e.budget_line : '')) + ' ₦' + Number(e.amount).toLocaleString()).join('<br>') : 'One project'; };
+                const payTxt = x => { const I = this._itemsOf(x); return I ? I.map(i => escHtml(i.desc + ': ' + this._paidBy(i.shares))).join('<br>') : ''; };
+                if (payTxt(pv) !== payTxt(cn)) rows.push(`<tr><td style="padding:4px 8px;font-weight:600;vertical-align:top;">Who pays for each item</td><td style="padding:4px 8px;color:#B71C1C;text-decoration:line-through;vertical-align:top;">${payTxt(pv) || 'One project'}</td><td style="padding:4px 8px;color:#1B5E20;font-weight:700;vertical-align:top;">${payTxt(cn) || 'One project'}</td></tr>`);
+                if (splitTxt(pv) !== splitTxt(cn)) rows.push(`<tr><td style="padding:4px 8px;font-weight:600;vertical-align:top;">What each project pays</td><td style="padding:4px 8px;color:#B71C1C;text-decoration:line-through;vertical-align:top;">${splitTxt(pv)}</td><td style="padding:4px 8px;color:#1B5E20;font-weight:700;vertical-align:top;">${splitTxt(cn)}</td></tr>`);
                 const L = t => norm(t).split('\n').map(x => x.replace(/^\s*\d+\.\s*/, '').trim()).filter(Boolean);
                 const was = L(pv.budgetBreakdown), now = L(cn.budgetBreakdown);
                 const gone = was.filter(x => !now.includes(x)), added = now.filter(x => !was.includes(x));
@@ -5676,9 +5946,19 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     if (typeof this.recalcCNBudgetRow === 'function') this.recalcCNBudgetRow(id);
                 });
                 if (typeof this.updateCNBudgetTotal === 'function') this.updateCNBudgetTotal();
+                const oldSplit = this._splitOf(cn), oldItems = this._itemsOf(cn);
+                app._cnMain = cn.projectCode;
+                if (oldSplit) {
+                    app._cnExtra = this._projCodes(cn).filter(c => c !== cn.projectCode);
+                    oldSplit.forEach(e => { if (e.budget_line) app._cnPjLine[e.project_code] = e.budget_line; });
+                    const whole = this._projCodes(cn).map(c => ({ project_code: c, pct: Math.round(this._splitFraction(cn, c) * 10000) / 100 }));
+                    this._cnRowIds().forEach((id, k) => { const S = ((oldItems || []).find(x => Number(x.line) === k + 1) || { shares: oldItems ? [{ project_code: cn.projectCode, pct: 100 }] : whole }).shares; app._cnRowProj[id] = S.length === 1 ? { mode: S[0].project_code } : { mode: 'shared', pct: Object.fromEntries(S.map(x => [x.project_code, Number(x.pct)])) }; });
+                    Promise.all(this._projCodes(cn).map(c => this._cnSplitLoadLines(c))).then(() => this._cnProjRender());
+                }
+                this._cnProjRender();
                 const btn = document.querySelector('#mainContent form [type="submit"]'); if (btn) btn.textContent = 'Resubmit Corrected Concept Note';
             },
-            async _resubmitReturnedCN(cn, formData, amount, sigData, submitBtn) {
+            async _resubmitReturnedCN(cn, formData, amount, sigData, submitBtn, pj) {
                 if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Resubmitting...'; }
                 const fields = {
                     activityTitle: formData.get('activityTitle') || '', objective: formData.get('objective') || '', description: formData.get('description') || '',
@@ -5686,6 +5966,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     budgetBreakdown: this.getCNBudgetLinesText() || '', estimatedCost: String(amount), staffSignatureData: sigData,
                     requiresProcurement: formData.get('requiresProcurement') || cn.requiresProcurement || ''
                 };
+                if (pj || this._splitOf(cn)) { fields.projectSplit = pj ? pj.projectSplit : null; fields.itemSplit = pj ? pj.itemSplit : null; }
                 const { data: target, error } = await supabaseClient.rpc('staff_resubmit_cn', { p_ref: cn.refNumber, p_fields: fields });
                 if (error) { if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Resubmit Corrected Concept Note'; } alert(error.message); return; }
                 await this._logAudit('concept_notes', cn.refNumber, 'resubmitted_after_return', `Corrected and resubmitted by ${this.currentUser}. Amount ₦${Number(cn.estimatedCost).toLocaleString()} → ₦${amount.toLocaleString()}.${fields.requiresProcurement && fields.requiresProcurement !== cn.requiresProcurement ? ' Procurement needed: ' + (cn.requiresProcurement || '—') + ' → ' + fields.requiresProcurement + '.' : ''} Sent to ${target}.`);
@@ -5801,7 +6082,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                             <div>
                                 <div style="font-size:11px;font-weight:700;color:#1B4D8E;text-transform:uppercase;margin-bottom:4px;">Concept Note</div>
                                 <div style="font-size:13px;color:#374151;">${cn.refNumber} — ${escHtml(cn.activityTitle)}</div>
-                                <div style="font-size:12px;color:#6B7280;margin-top:2px;">Project: ${cn.projectCode} · Staff: ${cn.staffName}</div>
+                                <div style="font-size:12px;color:#6B7280;margin-top:2px;">Project: ${app._projLabel(cn)} · Staff: ${cn.staffName}</div>
                             </div>
                             <div>
                                 <div style="font-size:11px;font-weight:700;color:#1B4D8E;text-transform:uppercase;margin-bottom:4px;">Estimated Budget</div>
@@ -6168,7 +6449,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 const f = (l, v) => `<div><div style="font-size:10px;color:#666;">${l}</div><b>${v}</b></div>`;
                 const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><title>Quotation Analysis ${escHtml(cn.refNumber)}</title><style>body{font-family:Arial,sans-serif;margin:36px;color:#111;font-size:13px}h1{font-size:20px;color:#285B3C;margin:0}table{width:100%;border-collapse:collapse;margin-top:12px;font-size:12px}th{background:#285B3C;color:#fff;padding:8px;text-align:left}td{padding:8px;border-bottom:1px solid #ddd;vertical-align:top}.g{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:18px 0}@media print{body{margin:16px}button{display:none}}</style></head><body>
                     <button onclick="window.print()" style="margin-bottom:16px;padding:10px 20px;">Print / Save as PDF</button><h1>Quotation Analysis Report</h1><div>RAHAMA Girl Child and Women Empowerment Initiative</div>
-                    <div class="g">${f('Concept note', escHtml(cn.refNumber))}${f('Activity', escHtml(cn.activityTitle || ''))}${f('Project', escHtml(cn.projectCode || ''))}${f('Item', escHtml(qa.itemDesc || ''))}${f('Quantity', escHtml(String(qa.itemQty || 1) + (qa.itemUnit ? ' ' + qa.itemUnit : '')))}${f('Approved amount', money(cn.estimatedCost))}${f('Selected vendor', escHtml(qa.selectedVendor || ''))}${f('Analysed by', escHtml(qa.analysedBy || ''))}${f('Date', day(qa.analysedAt))}</div>
+                    <div class="g">${f('Concept note', escHtml(cn.refNumber))}${f('Activity', escHtml(cn.activityTitle || ''))}${f('Project', app._projLabel(cn))}${f('Item', escHtml(qa.itemDesc || ''))}${f('Quantity', escHtml(String(qa.itemQty || 1) + (qa.itemUnit ? ' ' + qa.itemUnit : '')))}${f('Approved amount', money(cn.estimatedCost))}${f('Selected vendor', escHtml(qa.selectedVendor || ''))}${f('Analysed by', escHtml(qa.analysedBy || ''))}${f('Date', day(qa.analysedAt))}</div>
                     ${this._qaV2Table(qa, money)}</body></html>`;
                 const url = window.URL.createObjectURL(new Blob([html], { type: 'text/html' })), a = document.createElement('a');
                 a.href = url; a.download = `${cn.refNumber}_Quotation_Analysis.html`; document.body.appendChild(a); a.click(); a.remove(); window.URL.revokeObjectURL(url);
@@ -6308,7 +6589,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
 
 <div class="grid4">
   <div><div class="label">Activity</div><div class="value">${escHtml(cnRec.activityTitle || '—')}</div></div>
-  <div><div class="label">Project Code</div><div class="value">${cnRec.projectCode || '—'}</div></div>
+  <div><div class="label">Project Code</div><div class="value">${app._projLabel(cnRec) || '—'}</div></div>
   <div><div class="label">Item Procured</div><div class="value">${r.itemDesc}</div></div>
   <div><div class="label">Quantity</div><div class="value">${r.itemQty}${r.itemUnit ? ' ' + r.itemUnit : ''}</div></div>
   <div><div class="label">Analysed By</div><div class="value">${r.analysedBy || '—'}</div></div>
@@ -6413,7 +6694,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     this.showQuotationAnalysis(refNumber);
                     return;
                 }
-                app._vendorCount = 1;
+                app._vendorCount = 1; app._poCn = cn;
                 if (!this._vendorDir && !this._vendorDirErr) this._loadVendors().then(() => { const d = document.getElementById('vendorNames'); if (d) d.outerHTML = this._vendorDatalist(); });
                 const back = !cn.poNumber || cn.poCommitteeStatus === 'rejected' ? this._poReturned(cn) : null;
                 // Pre-filled from a completed quotation analysis, if one was just run
@@ -6489,7 +6770,8 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                                     <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
                                         <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Name <span style="color:var(--danger)">*</span></label><input type="text" id="vName_1" list="vendorNames" autocomplete="off" onchange="app._poVendorPicked(1)" value="${pf ? (pf.name||'').replace(/"/g,'&quot;') : ''}" placeholder="Vendor or company name" style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;"></div>
                                         <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Phone <span style="color:var(--danger)">*</span></label><input type="text" id="vPhone_1" value="${pf ? (pf.phone||'').replace(/"/g,'&quot;') : ''}" placeholder="e.g. 08012345678" style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;"></div>
-                                        <div style="grid-column:1/-1"><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Goods / Services to be Supplied <span style="color:var(--danger)">*</span></label><textarea id="vItems_1" rows="3" placeholder="One item per line — e.g.&#10;20 plastic chairs&#10;4 tables&#10;1 projector" style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;resize:vertical;">${pf ? escHtml(pf.items||'') : ''}</textarea></div>
+                                        <div style="grid-column:1/-1"><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Goods / Services to be Supplied <span style="color:var(--danger)">*</span></label><textarea id="vItems_1" onchange="app._poLines(1)" rows="3" placeholder="One item per line — e.g.&#10;20 plastic chairs&#10;4 tables&#10;1 projector" style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;resize:vertical;">${pf ? escHtml(pf.items||'') : ''}</textarea></div>
+                                        <div id="vLines_1" style="grid-column:1/-1"></div>
                                         <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Reference / Quote No. <span style="font-size:11px;font-weight:400;color:#6B7280;">(optional)</span></label><input type="text" id="vInvoice_1" value="${pf ? escHtml(pf.invoiceNo || '') : ''}" placeholder="Vendor quote reference" style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;"></div>
                                         <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Unit Price (₦) <span style="color:var(--danger)">*</span></label><input type="number" id="vAmount_1" min="0" step="0.01" value="${pf ? Number(pf.amount||0) : ''}" placeholder="0" style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;" oninput="app._recalcVendorTotal()"></div>
                                         <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Quantity Ordered <span style="color:var(--danger)">*</span></label><input type="number" id="vQty_1" min="1" step="1" value="${pf ? (pf.qty||1) : 1}" placeholder="e.g. 10" style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;" oninput="app._recalcVendorTotal()"></div>
@@ -6498,7 +6780,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                                     </div>
                                 </div>
                             </div>
-                            <div id="vendorTotalDisplay" style="display:none;background:#ECFDF5;border:1px solid #A7F3D0;border-radius:8px;padding:12px 16px;font-size:13px;font-weight:700;color:#047857;margin-top:4px;"></div>
+                            <div id="vendorTotalDisplay" style="display:none;background:#ECFDF5;border:1px solid #A7F3D0;border-radius:8px;padding:12px 16px;font-size:13px;font-weight:700;color:#047857;margin-top:4px;"></div><div id="poProjTotals"></div>
                         </div>
 
                         <div class="btn-group full-width">
@@ -6516,12 +6798,13 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                         const set = (pre, val) => { const el = document.getElementById(pre + '_' + id); if (el) el.value = val ?? ''; };
                         set('vName', v.name); set('vPhone', v.phone); set('vItems', v.items);
                         set('vInvoice', v.invoiceNo); set('vAmount', v.amount); set('vQty', v.qty || 1);
-                        set('vAddress', v.address); set('vDays', v.deliverDays);
+                        set('vAddress', v.address); set('vDays', v.deliverDays); this._poLines(id, v.cnLines);
                         const nm = document.getElementById('vName_' + id); if (nm) nm.dataset.key = this._vendorKey(v.name);
                     }
                 }
                 // Kept with each line: bank details, online payment and receipts are not on this form
                 app._poCarry = existingVendors.length ? existingVendors : (pf ? [pf] : []);
+                this._poLines(1, pf && pf.cnLines);
                 this._recalcVendorTotal();
                 if (back) this._poVersionsInto(refNumber, 'poVersions');
             },
@@ -6556,6 +6839,16 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 }
 
                 const total = vendors.reduce((s,v) => s + (v.amount * v.qty), 0);
+                // A note paid by several projects: each line says which items it is for, and no project goes above its approved part
+                let projOver = [];
+                if (this._itemsOf(cn)) {
+                    const noItem = this._itemsDiffer(cn) && vendors.find(v => !(v.cnLines || []).length);
+                    if (noItem) { alert(`Tick which concept note items ${noItem.name} is supplying. That decides which project pays.`); return; }
+                    const { data: pc, error: pcErr } = await supabaseClient.rpc('po_project_check', { p_ref: refNumber, p_vendors: JSON.stringify(vendors) });
+                    if (pcErr) { alert('Could not check what each project pays: ' + pcErr.message); return; }
+                    projOver = (pc || []).filter(x => x.over);
+                }
+                const projOverTxt = projOver.map(x => `${x.project_code} would pay ₦${(Number(x.earlier) + Number(x.total)).toLocaleString()}, but ₦${Number(x.allowed).toLocaleString()} was approved for it.`).join(' ');
 
                 // Three-quote rule: require at least 3 vendor blocks for totals > 500,000
                 const QUOTE_THRESHOLD = 500000;
@@ -6639,10 +6932,11 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     : '';
 
                 // Any PO above the approved amount needs approval (Budget Owner; ED above her limit)
-                if (variance < -0.01) {
+                if (variance < -0.01 || projOver.length) {
+                    const onlyProj = !(variance < -0.01);
                     const overAmt = Math.abs(variance).toLocaleString(undefined, { minimumFractionDigits: 2 });
                     const pctLabel = (overPct * 100).toFixed(1);
-                    const justification = (await uiPrompt(
+                    const justification = (await uiPrompt(onlyProj ? `A PROJECT WOULD PAY MORE THAN WAS APPROVED: approval required\n\n${projOverTxt}\n\nThe PO total (₦${total.toLocaleString()}) is within the concept note, but this goes to the Budget Owner before a PO can be generated.\n\nEnter a brief justification:` :
                         `🚨 PO COST IS ABOVE THE APPROVED AMOUNT — approval required\n\n` +
                         (heldNote ? heldNote + '\n\n' : '') +
                         `Approved: ₦${approvedAmt.toLocaleString()}\n` +
@@ -6665,7 +6959,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                             actualProcurementCost: total,
                             procurementVariance: variance,
                             procurementNotes: notes,
-                            varianceJustification: (heldNote ? heldNote + ' ' : '') + justification.trim(),
+                            varianceJustification: (heldNote ? heldNote + ' ' : '') + (projOverTxt ? projOverTxt + ' ' : '') + justification.trim(),
                             varianceEscalatedAt: now,
                             varianceEscalatedBy: this.currentUser,
                             financeRejectionReason: null,
@@ -6676,7 +6970,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                         if (escError) throw escError;
 
                         await this._logAudit('concept_notes', refNumber, 'variance_escalated',
-                            `${pctLabel}% over budget at PO stage. Proposed total: ₦${total.toLocaleString()}. Justification: ${justification.trim()}.`);
+                            `${onlyProj ? projOverTxt : pctLabel + '% over budget at PO stage.'} Proposed total: ₦${total.toLocaleString()}. Justification: ${justification.trim()}.`);
 
                         const cnIdx = this.data.conceptNotes.findIndex(c => c.refNumber === refNumber);
                         if (cnIdx !== -1) Object.assign(this.data.conceptNotes[cnIdx], {
@@ -7163,7 +7457,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 const paymentSchedule = payLines.map(v => ({
                     vendor: v.name, phone: v.phone || '', items: v.items || '',
                     qty: v.receivingNow, unitPrice: Number(v.amount||0),
-                    amount: Number(v.amount||0) * v.receivingNow,
+                    amount: Number(v.amount||0) * v.receivingNow, vendorIndex: v.vendorIndex,
                     accountName: v.acctName, accountNumber: v.acctNo, bankName: v.bank
                 }));
 
@@ -7356,7 +7650,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                         <div class="form-group"><label>Status</label><span class="status-badge status-${cn.status}">${cn.status}</span></div>
                         <div class="form-group"><label>Staff Name</label><input type="text" value="${cn.staffName}" readonly></div>
                         <div class="form-group"><label>Submitted Date</label><input type="text" value="${new Date(cn.submittedDate).toLocaleString()}" readonly></div>
-                        <div class="form-group"><label>Project Code</label><input type="text" value="${cn.projectCode}" readonly></div>
+                        <div class="form-group"><label>Project Code</label><input type="text" value="${this._projLabel(cn)}" readonly></div>${this._splitOf(cn) ? `<div class="form-group full-width"><label>What Each Project Pays</label><div style="overflow-x:auto;">${this._splitTable(cn)}</div></div>${this._poProjectTable(cn)}` : ''}
                         <div class="form-group"><label>Estimated Cost</label><input type="text" value="₦${cn.estimatedCost.toLocaleString()}" readonly></div>
                         <div class="form-group full-width"><label>Activity Title</label><input type="text" value="${escHtml(cn.activityTitle)}" readonly></div>
                         <div class="form-group full-width"><label>Objective</label><textarea rows="3" readonly>${escHtml(cn.objective)}</textarea></div>
@@ -7607,7 +7901,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 allPayments.forEach(p => {
                     if (!p.projectCode && p.conceptNoteRef) {
                         const cn = cnRefMap.get(p.conceptNoteRef);
-                        if (cn?.projectCode) p.projectCode = cn.projectCode;
+                        if (cn?.projectCode) { p.projectCode = cn.projectCode; if (!p.projectSplit) p.projectSplit = cn.projectSplit; }
                     }
                 });
 
@@ -7615,16 +7909,16 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 const selProj = this._rptProject || '';
                 const inProj = code => !selProj || code === selProj;
                 const scopedProjects = this.data.projects.filter(p => inProj(p.code));
-                const scopedPayments = allPayments.filter(p => inProj(p.projectCode));
+                const scopedPayments = allPayments.filter(p => !selProj || this._onProject(p, selProj));
                 const selProjObj = this.data.projects.find(p => p.code === selProj);
 
                 const paidPayments = scopedPayments.filter(p => p.status === 'paid');
-                const totalSpent = paidPayments.reduce((s,p) => s+(p.amount||0), 0);
+                const totalSpent = paidPayments.reduce((s,p) => s + (selProj ? this._partOf(p, selProj, p.amount) : Number(p.amount || 0)), 0);
                 const totalBudget = scopedProjects.reduce((s,p) => s+p.budget, 0);
 
                 const projectStats = scopedProjects.map(project => {
-                    const spent = paidPayments.filter(p => p.projectCode === project.code).reduce((s,p) => s+(p.amount||0), 0);
-                    const committed = allPayments.filter(p => ['procurement_review', 'pending'].includes(p.status) && p.projectCode === project.code).reduce((s,p) => s+(p.amount||0), 0);
+                    const spent = paidPayments.reduce((s,p) => s + this._partOf(p, project.code, p.amount), 0);
+                    const committed = allPayments.filter(p => ['procurement_review', 'pending'].includes(p.status)).reduce((s,p) => s + this._partOf(p, project.code, p.amount), 0);
                     const remaining = project.budget - spent;
                     const available = project.budget - spent - committed;
                     const percentUsed = project.budget > 0 ? Math.min((spent / project.budget * 100), 100).toFixed(1) : '0.0';
@@ -7717,7 +8011,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     </div>
                     <div data-rpane="payments">
                         <div class="rpt-cards">
-                            <div class="rpt-card"><span>Concept notes awaiting review</span><b>${this.data.conceptNotes.filter(cn => cn.status === 'pending' && inProj(cn.projectCode)).length}</b><small>${selProj ? escHtml(selProj) : 'All projects'}</small></div>
+                            <div class="rpt-card"><span>Concept notes awaiting review</span><b>${this.data.conceptNotes.filter(cn => cn.status === 'pending' && (!selProj || this._onProject(cn, selProj))).length}</b><small>${selProj ? escHtml(selProj) : 'All projects'}</small></div>
                             <div class="stat-card danger" style="margin:0;"><h3>Unretired Advances</h3><div class="stat-value">${(() => {
                             const un = paidPayments.filter(p => !allRetirements.find(r => r.paymentRef === p.refNumber));
                             app._unretiredAging = un.reduce((a, p) => {
@@ -7750,7 +8044,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                         return `<tr>
                             <td style="font-weight:600;">${p.refNumber}</td>
                             <td>${p.staffName}</td>
-                            <td>${p.projectCode||'—'}</td>
+                            <td>${app._projLabel(p)||'—'}</td>
                             <td>₦${Number(p.amount||0).toLocaleString()}</td>
                             <td><span class="status-badge ${payBadge}">${p.status}</span></td>
                             <td style="font-size:12px;">${p.paidDate?new Date(p.paidDate).toLocaleDateString('en-NG'):'—'}</td>
@@ -7873,12 +8167,12 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 // Fetched fresh and without signature images: the local cache only
                 // holds concept notes this user is involved in.
                 let cnQ = supabaseClient.from('concept_notes')
-                    .select('refNumber,projectCode,status,estimatedCost,costClassification,budgetBreakdown,budgetbreakdown,vendorsJson,receivedJson,approvedBy,budgetOwnerApprovedBy,edApprovedBy')
+                    .select('refNumber,projectCode,projectSplit,itemSplit,status,estimatedCost,costClassification,budgetBreakdown,budgetbreakdown,vendorsJson,receivedJson,approvedBy,budgetOwnerApprovedBy,edApprovedBy')
                     .limit(5000);
-                if (selProj) cnQ = cnQ.eq('projectCode', selProj);
+                if (selProj) cnQ = cnQ.or(`projectCode.eq.${selProj},projectSplit.cs.[{"project_code":"${selProj}"}]`);
                 const [cnRes, payRes, retRes] = await Promise.all([
                     cnQ,
-                    supabaseClient.from('payments').select('refNumber,projectCode,conceptNoteRef,status,amount').limit(10000),
+                    supabaseClient.from('payments').select('refNumber,projectCode,projectSplit,conceptNoteRef,status,amount').limit(10000),
                     supabaseClient.from('retirements').select('refNumber,paymentRef,status,expenditureDetails').eq('status', 'approved').limit(10000)
                 ]);
                 if (cnRes.error)  throw new Error('concept notes: ' + cnRes.error.message);
@@ -7886,7 +8180,9 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 if (retRes.error) throw new Error('retirements: ' + retRes.error.message);
                 if (document.getElementById('rptCategories') !== el) return; // page changed meanwhile
 
-                const cns = cnRes.data || [];
+                const cns = (cnRes.data || []).filter(c => !selProj || this._onProject(c, selProj));
+                // a shared note counts only this project's part when one project is chosen
+                const part = (x, v) => selProj ? this._partOf(x, selProj, v) : (Number(v) || 0);
                 const cnMap = new Map(cns.map(c => [c.refNumber, c]));
                 const selClass = this._rptClass || '';
                 const classOf = cn => cn?.costClassification || 'unclassified';
@@ -7898,12 +8194,12 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 const CLASS_LABELS = { programme_activity: 'Programme activity', programme_support: 'Programme support',
                                        administration: 'Administration / overhead', unclassified: 'Unclassified' };
                 const cls = {}; Object.keys(CLASS_LABELS).forEach(k => cls[k] = { approved: 0, paid: 0, cns: 0 });
-                cns.forEach(cn => { if (!isApprovedCN(cn)) return; const c = cls[classOf(cn)] || cls.unclassified; c.approved += Number(cn.estimatedCost) || 0; c.cns++; });
+                cns.forEach(cn => { if (!isApprovedCN(cn)) return; const c = cls[classOf(cn)] || cls.unclassified; c.approved += part(cn, cn.estimatedCost); c.cns++; });
                 (payRes.data || []).forEach(p => {
                     if (p.status !== 'paid') return;
                     const cn = cnMap.get(p.conceptNoteRef);
                     if (!cn) return; // outside the selected project, or no linked CN
-                    (cls[classOf(cn)] || cls.unclassified).paid += Number(p.amount) || 0;
+                    (cls[classOf(cn)] || cls.unclassified).paid += part(p.projectCode ? p : cn, p.amount);
                 });
                 const clsTotalApproved = Object.values(cls).reduce((t, c) => t + c.approved, 0);
                 const clsTotalPaid = Object.values(cls).reduce((t, c) => t + c.paid, 0);
@@ -7939,10 +8235,12 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     if (selClass && classOf(cn) !== selClass) return;
                     const parsed = this._parseAmountLines(cn.budgetBreakdown || cn.budgetbreakdown);
                     unparsed += parsed.unparsed;
-                    parsed.lines.forEach(l => {
+                    const I = this._itemsOf(cn), linePart = (l, k) => { const it = selProj && I && I.length === parsed.lines.length && I[k]; return it ? ((this._itemsSplit([it], null, l.amount).find(e => e.project_code === selProj) || {}).amount || 0) : part(cn, l.amount); };
+                    parsed.lines.forEach((l, k) => {
+                        const amt = linePart(l, k); if (selProj && !amt) return;
                         const b = bucket(l.category || this._expenseCategory(l.desc));
-                        b.budgeted += l.amount; b.lines++;
-                        b.descs.set(l.desc, (b.descs.get(l.desc) || 0) + l.amount);
+                        b.budgeted += amt; b.lines++;
+                        b.descs.set(l.desc, (b.descs.get(l.desc) || 0) + amt);
                     });
                     const rounds = this._parseJsonArray(cn.receivedJson);
                     if (rounds.length) {
@@ -7950,7 +8248,8 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                         const vendors = this._parseJsonArray(cn.vendorsJson);
                         rounds.forEach(r => (r.lines || []).forEach(l => {
                             const desc = vendors[l.vendorIndex]?.items || l.vendorName || '';
-                            bucket(this._expenseCategory(desc)).procured += Number(l.amount) || 0;
+                            const amt = selProj && I ? this._vendorsByProject(cn, [{ ...(vendors[l.vendorIndex] || {}), amount: Number(l.amount) || 0, qty: 1 }])[selProj] || 0 : part(cn, l.amount);
+                            if (amt) bucket(this._expenseCategory(desc)).procured += amt;
                         }));
                     }
                 });
@@ -7961,11 +8260,11 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     if (!pay) return;
                     if (pay.conceptNoteRef && procuredCNs.has(pay.conceptNoteRef)) return; // already counted via procurement
                     if (selClass && classOf(cnMap.get(pay.conceptNoteRef)) !== selClass) return;
-                    const code = pay.projectCode || cnMap.get(pay.conceptNoteRef)?.projectCode;
-                    if (selProj && code !== selProj) return;
+                    const on = pay.projectCode ? pay : cnMap.get(pay.conceptNoteRef);
+                    if (selProj && !this._onProject(on, selProj)) return;
                     const parsed = this._parseAmountLines(r.expenditureDetails);
                     unparsed += parsed.unparsed;
-                    parsed.lines.forEach(l => { bucket(l.category || this._expenseCategory(l.desc)).retired += l.amount; });
+                    parsed.lines.forEach(l => { bucket(l.category || this._expenseCategory(l.desc)).retired += part(on, l.amount); });
                 });
 
                 const rows = [...cats.values()].sort((a, b) =>
@@ -8045,8 +8344,8 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 const { data: allCNs } = await supabaseClient.from('concept_notes').select(await app._lightCols('concept_notes')).eq('status','approved');
 
                 const rows = donorProjects.map(proj => {
-                    const spent = (allPay||[]).filter(p => p.projectCode === proj.code).reduce((s,p)=>s+(p.amount||0),0);
-                    const activities = (allCNs||[]).filter(c => c.projectCode === proj.code).length;
+                    const spent = (allPay||[]).reduce((s,p)=>s+this._partOf(p, proj.code, p.amount),0);
+                    const activities = (allCNs||[]).filter(c => this._onProject(c, proj.code)).length;
                     const pct = proj.budget > 0 ? Math.min(spent/proj.budget*100,100).toFixed(1) : 0;
                     return { ...proj, spent, activities, pct };
                 });
@@ -8055,7 +8354,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 <div class="header"><h2>🌍 Donor Portal</h2><p>Project expenditure overview — ${new Date().toLocaleDateString('en-NG',{month:'long',year:'numeric'})}</p></div>
                 <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-bottom:28px;">
                     <div class="stat-card"><h3>Projects</h3><div class="stat-value">${donorProjects.length}</div></div>
-                    <div class="stat-card warning"><h3>Total Disbursed</h3><div class="stat-value">${fmtNaira((allPay||[]).filter(p=>donorProjects.find(pr=>pr.code===p.projectCode)).reduce((s,p)=>s+(p.amount||0),0))}</div></div>
+                    <div class="stat-card warning"><h3>Total Disbursed</h3><div class="stat-value">${fmtNaira(rows.reduce((s,r)=>s+r.spent,0))}</div></div>
                     <div class="stat-card"><h3>Total Budget</h3><div class="stat-value">${fmtNaira(donorProjects.reduce((s,p)=>s+p.budget,0))}</div></div>
                 </div>
                 ${rows.map(p => `
@@ -8168,8 +8467,8 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 const unretired = allPay.filter(p => p.status==='paid' && !allRet.find(r=>r.paymentRef===p.refNumber));
 
                 const byProject = this.data.projects.map(proj => {
-                    const paid = qPaid.filter(p=>p.projectCode===proj.code).reduce((s,p)=>s+(p.amount||0),0);
-                    const allTimePaid = allPay.filter(p=>p.status==='paid'&&p.projectCode===proj.code).reduce((s,p)=>s+(p.amount||0),0);
+                    const paid = qPaid.reduce((s,p)=>s+this._partOf(p, proj.code, p.amount),0);
+                    const allTimePaid = allPay.filter(p=>p.status==='paid').reduce((s,p)=>s+this._partOf(p, proj.code, p.amount),0);
                     return { ...proj, qPaid: paid, allTimePaid, remaining: proj.budget - allTimePaid };
                 }).filter(p => p.qPaid > 0 || p.allTimePaid > 0);
 
@@ -8232,7 +8531,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                             <td style="padding:9px 12px;font-weight:700;">${p.refNumber}</td>
                             <td style="padding:9px 12px;">${p.staffName}</td>
                             <td style="padding:9px 12px;text-align:right;">₦${Number(p.amount||0).toLocaleString()}</td>
-                            <td style="padding:9px 12px;">${p.projectCode||'—'}</td>
+                            <td style="padding:9px 12px;">${app._projLabel(p)||'—'}</td>
                             <td style="padding:9px 12px;">${p.paidDate?new Date(p.paidDate).toLocaleDateString('en-NG'):'—'}</td>
                             <td style="padding:9px 12px;text-align:right;font-weight:700;color:${days>14?'#DC2626':'#f57c00'};">${days}</td>
                         </tr>`;
@@ -8311,7 +8610,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
         if (bl.length) {
             bl.forEach((b, i) => rows.push({
                 payRef: p.refNumber, line: `${i+1} of ${bl.length}`, cn: p.conceptNoteRef || '',
-                project: p.projectCode || '', beneficiary: b.full_name,
+                project: app._projLabel(p), beneficiary: b.full_name,
                 detail: [b.designation, b.organization, b.meeting_title].filter(Boolean).join(' · '),
                 amount: b.amount, acctName: b.full_name, acctNo: b.account_number, bank: b.bank_name,
                 status: p.status, reviewed: p.reviewedBy || '', approved: p.financeApprovedBy || '',
@@ -8324,7 +8623,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
         if (sched.length) {
             sched.forEach((s, i) => rows.push({
                 payRef: p.refNumber, line: `${i+1} of ${sched.length}`, cn: p.conceptNoteRef || '',
-                project: p.projectCode || '', beneficiary: s.vendor, detail: s.items || '',
+                project: app._projLabel(p), beneficiary: s.vendor, detail: s.items || '',
                 amount: s.amount, acctName: s.accountName, acctNo: s.accountNumber, bank: s.bankName,
                 status: p.status, reviewed: p.reviewedBy || '', approved: p.financeApprovedBy || '',
                 authorised: p.processedBy || '', paidDate: fmt(p.paidDate)
@@ -8332,7 +8631,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
         } else {
             rows.push({
                 payRef: p.refNumber, line: '1 of 1', cn: p.conceptNoteRef || '',
-                project: p.projectCode || '', beneficiary: p.staffName,
+                project: app._projLabel(p), beneficiary: p.staffName,
                 detail: Number(p.beneficiaryCount) > 0 ? `${p.beneficiaryCount} beneficiaries — list restricted` : (p.justification ? String(p.justification).slice(0,80) : ''),
                 amount: p.amount, acctName: p.accountName || '', acctNo: p.accountNumber || '', bank: p.bankName || '',
                 status: p.status, reviewed: p.reviewedBy || '', approved: p.financeApprovedBy || '',
@@ -8417,10 +8716,10 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
         // pulled the signature images too, and the query timed out as notes grew.
         const [cnRes, payRes, retRes] = await Promise.all([
             this._fetchReportRows('concept_notes', ['refNumber','status','currentApprover','projectCode','staffName','activityTitle','estimatedCost',
-                'requiresProcurement','travelRequired','securityStatus','securityRiskLevel','securityClearedBy','approvedBy','approvedDate',
+                'projectSplit','itemSplit','vendorsJson','receivedJson','requiresProcurement','travelRequired','securityStatus','securityRiskLevel','securityClearedBy','approvedBy','approvedDate',
                 'budgetOwnerApprovedBy','budgetOwnerSignedAt','poNumber','poGeneratedAt','grrNumber','actualProcurementCost','procurementVariance','submittedDate'],
                 'submittedDate', false),
-            this._fetchReportRows('payments', ['refNumber','conceptNoteRef','projectCode','amount','status','reviewedBy','financeApprovedBy','processedBy','paidDate','requestDate'], 'requestDate', false),
+            this._fetchReportRows('payments', ['refNumber','conceptNoteRef','projectCode','projectSplit','amount','status','reviewedBy','financeApprovedBy','processedBy','paidDate','requestDate'], 'requestDate', false),
             this._fetchReportRows('retirements', ['refNumber','paymentRef','staffName','status','actualSpent','amountReturned','submittedDate','approvedBy','approvedDate','rejectedDate','rejectionReason'], 'submittedDate', false)
         ]);
         // Surface errors — previously a failed query silently became an empty
@@ -8510,7 +8809,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
         'PO Number','PO Generated','GRR Number','Actual Procurement Cost','Variance',
         'Payment Ref','Payment Amount','Payment Status','Reviewed By','Approved By (Finance)','Authorised/Paid By','Paid Date',
         'Retirement Ref','Retirement Status','Actual Spent','Amount Returned',
-        'Retirement Submitted','Retirement Decision'
+        'Retirement Submitted','Retirement Decision','Shared Cost'
     ];
     const periodLabel = (fromVal || toVal)
         ? `${fromVal || 'earliest'} to ${toVal || 'today'}`
@@ -8530,13 +8829,16 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
     inScope.forEach(cn => {
         const pay = pays.find(p => p.conceptNoteRef === cn.refNumber);
         const ret = pay ? rets.find(r => r.paymentRef === pay.refNumber) : null;
-        csv.push([
+        // a note shared between projects: one row for each project, with its share of every amount
+        const paySh = pay && app._splitOf(cn) ? app._allocate(pay, pay.amount) : null, payF = code => pay && Number(pay.amount) ? (paySh[code] || 0) / Number(pay.amount) : 0;
+        const got = app._itemsOf(cn) ? (() => { const v = app._parseJsonArray(cn.vendorsJson); return app._vendorsByProject(cn, app._parseJsonArray(cn.receivedJson).flatMap(r => r.lines || []).map(l => ({ ...(v[l.vendorIndex] || {}), amount: Number(l.amount) || 0, qty: 1 }))); })() : null;
+        app._exportShares(cn).forEach(sh => csv.push([
             cn.refNumber || '',
             stageOf(cn, pay, ret),
-            cn.projectCode || '',
+            sh.code,
             cn.staffName || '',
             cn.activityTitle || '',
-            cn.estimatedCost || 0,
+            sh.amt(cn.estimatedCost || 0),
             cn.requiresProcurement === 'yes' ? 'Yes' : 'No',
             cn.travelRequired === 'yes' ? 'Yes' : 'No',
             cn.securityStatus || '',
@@ -8547,10 +8849,10 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
             cn.poNumber || '',
             fmt(cn.poGeneratedAt),
             cn.grrNumber || '',
-            cn.actualProcurementCost || '',
-            cn.procurementVariance || '',
+            got && cn.actualProcurementCost ? Math.round((got[sh.code] || 0) * 100) / 100 : sh.amt(cn.actualProcurementCost || ''),
+            got && cn.actualProcurementCost ? Math.round((sh.amt(cn.estimatedCost) - (got[sh.code] || 0)) * 100) / 100 : sh.amt(cn.procurementVariance || ''),
             pay ? pay.refNumber : '',
-            pay ? pay.amount : '',
+            pay ? (paySh ? paySh[sh.code] || 0 : pay.amount) : '',
             pay ? pay.status : 'no payment raised',
             pay ? (pay.reviewedBy || '') : '',
             pay ? (pay.financeApprovedBy || '') : '',
@@ -8558,11 +8860,12 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
             pay ? fmt(pay.paidDate) : '',
             ret ? ret.refNumber : '',
             ret ? ret.status : (pay && pay.status === 'paid' ? 'not retired' : ''),
-            ret ? ret.actualSpent : '',
-            ret ? ret.amountReturned : '',
+            ret ? (paySh ? Math.round(Number(ret.actualSpent || 0) * payF(sh.code) * 100) / 100 : ret.actualSpent) : '',
+            ret ? (paySh ? Math.round(Number(ret.amountReturned || 0) * payF(sh.code) * 100) / 100 : ret.amountReturned) : '',
             ret ? fmt(ret.submittedDate) : '',
-            ret ? fmt(ret.approvedDate || ret.rejectedDate) : ''
-        ].map(csvEscape).join(','));
+            ret ? fmt(ret.approvedDate || ret.rejectedDate) : '',
+            sh.note
+        ].map(csvEscape).join(',')));
     });
 
     const blob = new Blob([csv.join('\n')], { type: 'text/csv' });
@@ -8578,15 +8881,15 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
             exportRetirementReport() {
                 const retirements = this.data.retirements;
                 if (!retirements.length) { alert('No retirements available to export.'); return; }
-                let csv = [['Retirement Ref','Payment Ref','Staff Name','Project','Actual Spent','Amount Returned','Status','Submitted Date','Approved By','Approved Date','Rejection Reason'].join(',')];
+                let csv = [['Retirement Ref','Payment Ref','Staff Name','Project','Actual Spent','Amount Returned','Status','Submitted Date','Approved By','Approved Date','Rejection Reason','Shared Cost'].join(',')];
                 retirements.forEach(r => {
                     const pay = this.data.payments.find(p => p.refNumber === r.paymentRef);
-                    csv.push([r.refNumber||'',r.paymentRef||'',r.staffName||'',pay?pay.projectCode||'':'',
-                        r.actualSpent||0,r.amountReturned||0,r.status||'',
+                    this._exportShares(pay).forEach(sh => csv.push([r.refNumber||'',r.paymentRef||'',r.staffName||'',sh.code,
+                        sh.amt(r.actualSpent||0),sh.amt(r.amountReturned||0),r.status||'',
                         r.submittedDate?new Date(r.submittedDate).toLocaleDateString():'',
                         r.approvedBy||'',r.approvedDate?new Date(r.approvedDate).toLocaleDateString():'',
-                        (r.rejectionReason||'').replace(/,/g,' ')
-                    ].join(','));
+                        (r.rejectionReason||'').replace(/,/g,' '),sh.note
+                    ].join(',')));
                 });
                 const blob = new Blob([csv.join('\n')], { type: 'text/csv' });
                 const url = window.URL.createObjectURL(blob);
@@ -8622,12 +8925,15 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     ${approved && Math.abs(approved - total) > 0.5 ? `<tr><td colspan="${5 + hasCat + hasCode}" style="text-align:right;color:#555;">Approved amount on the concept note</td><td style="text-align:right;font-weight:600;">${money(approved)}</td></tr>` : ''}
                     </tbody></table>`;
             },
-            async downloadConceptNoteFile(refNumber, planMode) {
+            async downloadConceptNoteFile(refNumber, planMode, part) {
                 const { data: cnArr } = await supabaseClient.from('concept_notes').select('*').eq('refNumber', refNumber);
                 const cn = cnArr && cnArr[0];
                 if (!cn) { alert('Concept note not found.'); return; }
+                // A note shared between projects: one project's part, or everything
+                if (!this._splitOf(cn)) part = '';
+                else if (part == null) { part = await this._askDossierPart(cn); if (part === null) return; }
                 // Notes from a procurement plan: ask whether to show the whole plan or only this note's item
-                if (cn.procurementPlanRef && !planMode && this._ppRoles().includes(this.getUserRole())) { this._askDossierPlan(refNumber); return; }
+                if (cn.procurementPlanRef && !planMode && this._ppRoles().includes(this.getUserRole())) { this._askDossierPlan(refNumber, part); return; }
 
                 const { data: payments = [] } = await supabaseClient.from('payments').select('*').eq('conceptNoteRef', cn.refNumber);
                 const paymentRefs = (payments || []).map(p => p.refNumber);
@@ -9052,7 +9358,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 <div style="display:flex;gap:10px;flex-wrap:wrap;margin:8px 0 18px;page-break-inside:avoid;">${(() => { const g = allDocSigs.filter(x => x.docRef === r.refNumber && x.pageContext === 'retirement_submitted').pop(); return g ? box('Retired by' + (g.signerRole === 'procurement' ? ' (Procurement)' : ' (Staff)'), g.signerName, g.signedAt, g.signatureData) : ''; })()}${steps.length ? steps.map(x => box(x.l, x.n, x.d, x.img)).join('') : '<span style="font-size:12px;color:#777;">Finance has not signed this retirement yet.</span>'}</div>`; }).join('');
 
                 const htmlContent = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
-<title>Dossier — ${cn.refNumber}</title>
+<title>Dossier — ${cn.refNumber}${part ? ' — ' + escHtml(part) : ''}</title>
 <style>
 body{font-family:'Plus Jakarta Sans',Arial,sans-serif;margin:32px;color:#111;font-size:13px;}
 h1{color:#285B3C;font-size:20px;margin-bottom:4px;}
@@ -9077,7 +9383,7 @@ table.rec td.k{width:17%;color:#555;font-size:11px;font-weight:700;background:#F
     <img src="RAHAMA Empowerment Logo Design (3).png" alt="RAHAMA Logo" style="width:70px;height:70px;object-fit:contain;" onerror="this.style.display='none'">
     <div>
       <h1>RAHAMA GIRL CHILD &amp; WOMEN EMPOWERMENT INITIATIVE</h1>
-      <div style="font-size:13px;color:#555;">Full Concept Note Dossier &mdash; ${cn.refNumber}</div>
+      <div style="font-size:13px;color:#555;">${part ? 'Concept Note Dossier for ' + escHtml(part) : 'Full Concept Note Dossier'} &mdash; ${cn.refNumber}</div>
     </div>
   </div>
   <div style="text-align:right;font-size:12px;color:#777;">
@@ -9085,19 +9391,21 @@ table.rec td.k{width:17%;color:#555;font-size:11px;font-weight:700;background:#F
     <button onclick="window.print()" style="margin-top:8px;padding:6px 14px;background:#285B3C;color:#fff;border:none;border-radius:6px;cursor:pointer;">🖨 Print</button>
   </div>
 </div>
+${part ? this._dossierShare(cn, part, payments, retirements) : ''}
 <h2>CONCEPT NOTE SUMMARY</h2>
 <div class="grid3">
   <div><div class="lbl">Reference</div><div class="val">${cn.refNumber}</div></div>
   <div><div class="lbl">Status</div><div class="val"><span style="background:${cn.status==='approved'?'#E8F5E9':cn.status==='rejected'?'#FFEBEE':'#E3F2FD'};color:${cn.status==='approved'?'#1B5E20':cn.status==='rejected'?'#B71C1C':'#0D47A1'};padding:3px 10px;border-radius:10px;font-size:11px;font-weight:700;">${cn.status.toUpperCase()}</span></div></div>
-  <div><div class="lbl">Project Code</div><div class="val">${cn.projectCode}</div></div>
+  <div><div class="lbl">Project Code</div><div class="val">${part ? escHtml(part) + ' (shared cost)' : app._projLabel(cn)}</div></div>
   <div><div class="lbl">Staff Member (Requester)</div><div class="val">${cn.staffName}</div></div>
   <div><div class="lbl">Submitted</div><div class="val">${fmtD(cn.submittedDate)}</div></div>
   <div><div class="lbl">Implementation Date</div><div class="val">${cn.implementation_date?fmtD(cn.implementation_date):'—'}</div></div>
-  <div><div class="lbl">Estimated Cost</div><div class="val" style="color:#285B3C;">${money(cn.estimatedCost)}</div></div>
+  <div><div class="lbl">${part ? 'Estimated Cost (full activity)' : 'Estimated Cost'}</div><div class="val" style="color:#285B3C;">${money(cn.estimatedCost)}</div></div>
   <div><div class="lbl">Requires Procurement?</div><div class="val">${cn.requiresProcurement==='yes'?'Yes':'No'}</div></div>
   <div><div class="lbl">Staff Signed</div><div class="val">${cn.staffSignedAt?'✓ '+fmtD(cn.staffSignedAt):cn.procurementPlanRef?'✓ On procurement plan '+escHtml(cn.procurementPlanRef):'Not recorded'}</div></div>
   <div><div class="lbl">Cost Classification</div><div class="val">${({ programme_activity: 'Programme activity', programme_support: 'Programme support', administration: 'Administration / overhead' })[cn.costClassification] || '—'}</div></div>
 </div>
+${app._splitOf(cn) && !part ? '<div style="margin:12px 0 16px;">' + app._splitTable(cn, null, 'What each project pays') + '</div>' : ''}
 ${cn.staffSignatureData?`<div style="margin:8px 0 16px;"><div class="lbl">Staff Signature</div><img src="${cn.staffSignatureData}" style="height:60px;border-bottom:1px solid #333;display:block;margin-top:4px;max-width:260px;"><div style="font-size:11px;color:#777;margin-top:3px;">${cn.staffName}</div></div>`:''}
 <h2>ACTIVITY DETAILS</h2>
 <div style="margin-bottom:10px;"><div class="lbl">Activity Title</div><div class="val" style="font-size:15px;">${escHtml(cn.activityTitle)}</div></div>
@@ -9136,12 +9444,12 @@ ${ppSection}
 </div>
 </body></html>`;
 
-                const _sd = await this._signDocsIn(htmlContent, this.DOSSIER_LINK_DAYS);
+                const _sd = await this._signDocsIn(part ? this._hideOtherProjects(htmlContent, cn, part) : htmlContent, this.DOSSIER_LINK_DAYS);
                 if (_sd.failed) alert(_sd.failed + ' attachment link(s) in this dossier could not be prepared and may not open. Sign in again and download it once more.');
                 const blob = new Blob([_sd.html.replace('</body>', this._dossierLinkNote(_sd.count) + '</body>')], { type: 'text/html' });
                 const url = window.URL.createObjectURL(blob);
                 const link = document.createElement('a');
-                link.href = url; link.download = `${cn.refNumber}_Full_Dossier.html`;
+                link.href = url; link.download = `${cn.refNumber}_${part ? part.replace(/[^A-Za-z0-9]/g, '') + '_Share' : 'Full'}_Dossier.html`;
                 document.body.appendChild(link); link.click(); document.body.removeChild(link);
                 window.URL.revokeObjectURL(url);
             },
@@ -9235,7 +9543,7 @@ ${ppSection}
                         <div style="background:#f5f5f5;border-radius:10px;padding:16px 20px;margin-bottom:20px;font-size:13px;">
                             <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
                                 <div><div style="font-size:11px;color:#777;text-transform:uppercase;letter-spacing:.4px;">Activity</div><div style="font-weight:600;margin-top:3px;">${escHtml(cn.activityTitle)}</div></div>
-                                <div><div style="font-size:11px;color:#777;text-transform:uppercase;letter-spacing:.4px;">Project</div><div style="font-weight:600;margin-top:3px;">${cn.projectCode}</div></div>
+                                <div><div style="font-size:11px;color:#777;text-transform:uppercase;letter-spacing:.4px;">Project</div><div style="font-weight:600;margin-top:3px;">${app._projLabel(cn)}</div></div>
                                 <div><div style="font-size:11px;color:#777;text-transform:uppercase;letter-spacing:.4px;">GRR Number</div><div style="font-weight:600;margin-top:3px;">${grrNum}</div></div>
                                 <div><div style="font-size:11px;color:#777;text-transform:uppercase;letter-spacing:.4px;">Date</div><div style="font-weight:600;margin-top:3px;">${new Date().toLocaleDateString('en-NG',{day:'numeric',month:'long',year:'numeric'})}</div></div>
                             </div>
@@ -9546,7 +9854,7 @@ ${ppSection}
                         <div style="background:#f0f4ff;border-radius:10px;padding:16px 20px;margin-bottom:20px;font-size:13px;">
                             <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
                                 <div><div style="font-size:11px;color:#555;text-transform:uppercase;letter-spacing:.4px;">Activity</div><div style="font-weight:600;margin-top:3px;">${escHtml(cn.activityTitle)}</div></div>
-                                <div><div style="font-size:11px;color:#555;text-transform:uppercase;letter-spacing:.4px;">Project</div><div style="font-weight:600;margin-top:3px;">${cn.projectCode}</div></div>
+                                <div><div style="font-size:11px;color:#555;text-transform:uppercase;letter-spacing:.4px;">Project</div><div style="font-weight:600;margin-top:3px;">${app._projLabel(cn)}</div></div>
                                 <div><div style="font-size:11px;color:#555;text-transform:uppercase;letter-spacing:.4px;">PO Number</div><div style="font-weight:600;margin-top:3px;color:#1B4D8E;">${vendorPoNum}</div></div>
                                 <div><div style="font-size:11px;color:#555;text-transform:uppercase;letter-spacing:.4px;">${_poVendors.length > 1 ? 'This Vendor Amount' : 'Total Value (Actual)'}</div><div style="font-weight:700;margin-top:3px;color:#1B4D8E;font-size:16px;">₦${vendorTotal.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}</div></div>
                             </div>
@@ -10629,12 +10937,12 @@ ${ppSection}
                 } catch (e) { alert('Error processing: ' + (e.message || e)); }
             },
             // ───────────── Dossier: fuller note, and the plan as an annex ─────────────
-            _askDossierPlan(refNumber) {
+            _askDossierPlan(refNumber, part) {
                 document.getElementById('dosPick')?.remove();
                 this._fleetModal('dosPick', 'What should the dossier include?', `
                     <label style="display:flex;gap:10px;padding:12px;border:1px solid #d9e2dc;border-radius:10px;margin-bottom:10px;font-size:14px;cursor:pointer;"><input type="radio" name="dosP" value="item" checked><span><b>This item only</b><br><span style="font-size:12px;color:#666;">For a donor. Shows this note's plan item and the plan signatures.</span></span></label>
                     <label style="display:flex;gap:10px;padding:12px;border:1px solid #d9e2dc;border-radius:10px;font-size:14px;cursor:pointer;"><input type="radio" name="dosP" value="full"><span><b>The full procurement plan</b><br><span style="font-size:12px;color:#666;">For audits and internal use. Shows every item and price in the plan.</span></span></label>`,
-                    `const v=document.querySelector('input[name=dosP]:checked').value;document.getElementById('dosPick').remove();app.downloadConceptNoteFile('${escHtml(refNumber)}',v)`, 'Download');
+                    `const v=document.querySelector('input[name=dosP]:checked').value;document.getElementById('dosPick').remove();app.downloadConceptNoteFile('${escHtml(refNumber)}',v,'${escHtml(part || '')}')`, 'Download');
             },
             async _dossierPlanParts(cn, mode, payments, retirements) {
                 const { data: pl } = await supabaseClient.from('procurement_plans').select('*').eq('ref', cn.procurementPlanRef).maybeSingle();
@@ -12329,18 +12637,21 @@ ${ppSection}
             // When Procurement signs a GRR as received: which lines go into the store, and how many were delivered
             async openStoreIntake(cnRef) {
                 if (this.getUserRole() !== 'procurement') return;
-                const { data: cn } = await supabaseClient.from('concept_notes').select('refNumber,grrNumber,projectCode,activityTitle,vendorsJson').eq('refNumber', cnRef).single();
+                const { data: cn } = await supabaseClient.from('concept_notes').select('refNumber,grrNumber,projectCode,activityTitle,vendorsJson' + (await this._lightCols('concept_notes') === '*' || String(await this._lightCols('concept_notes')).includes('itemSplit') ? ',projectSplit,itemSplit' : '')).eq('refNumber', cnRef).single();
                 if (!cn || !cn.grrNumber) return;
                 const { data: done } = await supabaseClient.from('store_grr_intakes').select('grr_number').eq('grr_number', cn.grrNumber);
                 if (done && done.length) return;
                 let v = []; try { v = JSON.parse(cn.vendorsJson || '[]'); if (typeof v === 'string') v = JSON.parse(v); } catch (e) { v = []; }
                 const lines = (v || []).filter(x => x && (x.items || x.description));
                 const c = 'width:100%;padding:6px;border:1px solid #ccc;border-radius:6px;box-sizing:border-box;font-size:12px;';
+                const proj = x => { if (!this._splitOf(cn)) return ''; const T = Object.entries(this._vendorsByProject(cn, [x])).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]), all = T.reduce((t, e) => t + e[1], 0), top = T.length ? T[0][0] : cn.projectCode;
+                    const by = T.length > 1 ? T.map(([k, v]) => k + ' ' + Math.round(v / all * 100) + '%').join(', ') : '';
+                    return `<td><select class="siProj" data-by="${escHtml(by)}" style="${c};width:auto;">${this._projCodes(cn).map(k => `<option ${k === top ? 'selected' : ''}>${escHtml(k)}</option>`).join('')}</select>${by ? `<div style="font-size:10px;color:#6B7280;">Paid by ${escHtml(by)}</div>` : ''}</td>`; };
                 const inner = `<p style="font-size:13px;color:#555;margin:0 0 10px;">${escHtml(cn.grrNumber)} · ${escHtml(cn.refNumber)} · ${escHtml(cn.projectCode || '')}<br>
-                    Tick the lines that go into the store and enter how many were <b>actually delivered</b>. Services are unticked. Goods go in under ${escHtml(cn.projectCode || '')}.</p>
-                    <div class="table-container"><table style="font-size:12px;"><thead><tr><th>Store?</th><th>Item</th><th>Vendor</th><th>Unit</th><th style="text-align:right;">Ordered</th><th>Delivered</th></tr></thead><tbody>
+                    Tick the lines that go into the store and enter how many were <b>actually delivered</b>. Services are unticked. ${this._splitOf(cn) ? 'Goods go in under the project that paid. For a shared item, choose the project that will keep it.' : 'Goods go in under ' + escHtml(cn.projectCode || '') + '.'}</p>
+                    <div class="table-container"><table style="font-size:12px;"><thead><tr><th>Store?</th><th>Item</th><th>Vendor</th>${this._splitOf(cn) ? '<th>Project</th>' : ''}<th>Unit</th><th style="text-align:right;">Ordered</th><th>Delivered</th></tr></thead><tbody>
                     ${lines.map((x, i) => `<tr class="siRow"><td><input type="checkbox" class="siOn" ${this._storeLooksLikeService(x.items || x.description) ? '' : 'checked'}></td>
-                        <td><input class="siName" style="${c};min-width:180px;" value="${escHtml(x.items || x.description || '')}">${this._storeMultiNote(x.items || x.description, 'app._siSplit(this)')}</td><td style="font-size:11px;">${escHtml(x.name || '')}</td>
+                        <td><input class="siName" style="${c};min-width:180px;" value="${escHtml(x.items || x.description || '')}">${this._storeMultiNote(x.items || x.description, 'app._siSplit(this)')}</td><td style="font-size:11px;">${escHtml(x.name || '')}</td>${proj(x)}
                         <td><input class="siUnit" style="${c};width:70px;"></td><td style="text-align:right;" class="siOrd" data-v="${Number(x.qty || 1)}" data-cost="${Number(x.amount || 0)}">${this._qty(x.qty || 1)}</td>
                         <td><input class="siQty" type="number" min="0" step="any" style="${c};width:90px;" value="${Number(x.qty || 1)}"></td></tr>`).join('') || '<tr><td colspan="6">No lines on this PO.</td></tr>'}
                     </tbody></table></div><p id="siSplitNote" style="display:none;font-size:12px;color:#7C4A03;margin:6px 0;">Split lines: check each name, unit and delivered quantity before saving. The cost on the GRR was for the whole line, so the split items have no unit cost.</p>${this._fIn('siNote', 'Note (e.g. short delivery, damaged items)', '')}
@@ -12352,7 +12663,8 @@ ${ppSection}
                 const rows = nothing ? [] : [...document.querySelectorAll('#siOverlay tr.siRow')].filter(tr => tr.querySelector('.siOn').checked).map(tr => ({
                     name: tr.querySelector('.siName').value.trim(), unit: tr.querySelector('.siUnit').value.trim(),
                     quantity: tr.querySelector('.siQty').value === '' ? null : parseFloat(tr.querySelector('.siQty').value),
-                    ordered: Number(tr.querySelector('.siOrd').dataset.v), unit_cost: Number(tr.querySelector('.siOrd').dataset.cost) || null }));
+                    ordered: Number(tr.querySelector('.siOrd').dataset.v), unit_cost: Number(tr.querySelector('.siOrd').dataset.cost) || null,
+                    ...(tr.querySelector('.siProj') ? { project: tr.querySelector('.siProj').value, paid_by: tr.querySelector('.siProj').dataset.by } : {}) }));
                 if (!nothing && !rows.length) { alert('Tick at least one line, or choose "Nothing on this GRR is for the store".'); return; }
                 if (rows.some(r => r.quantity === null || isNaN(r.quantity) || r.quantity < 0 || !r.name)) { alert('Every ticked line needs a name and the quantity delivered.'); return; }
                 const packed = rows.filter(r => this._storeLooksMulti(r.name));
@@ -13323,7 +13635,7 @@ ${vendors.length > 1 ? `
 
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px;padding:16px;background:#f5f8ff;border:1px solid #C7D2FE;border-radius:8px;">
   <div><div class="label">Activity / Description</div><div class="value">${escHtml(cn.activityTitle)}</div></div>
-  <div><div class="label">Project Code</div><div class="value">${cn.projectCode}</div></div>
+  <div><div class="label">Project Code</div><div class="value">${app._projLabel(cn)}</div></div>
   <div><div class="label">Concept Note Ref</div><div class="value">${cn.refNumber}</div></div>
   <div><div class="label">Staff / Requester</div><div class="value">${cn.staffName}</div></div>
 </div>
@@ -13552,7 +13864,7 @@ ${vendors.length > 1 ? `
 </div>
 <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:20px;padding:16px;background:#f9f9f9;border:1px solid #ddd;border-radius:6px;">
   <div><div class="label">Concept Note / Activity</div><div class="value">${escHtml(cn.activityTitle)}</div></div>
-  <div><div class="label">Project Code</div><div class="value">${cn.projectCode}</div></div>
+  <div><div class="label">Project Code</div><div class="value">${app._projLabel(cn)}</div></div>
   <div><div class="label">CN Ref</div><div class="value">${refNumber}</div></div>
   <div><div class="label">Staff / Requester</div><div class="value">${cn.staffName}</div></div>
 </div>
@@ -14129,7 +14441,7 @@ ${this._dcPrint(cn, _gv2 && _gv2.name)}
                         <p style="font-size:13px;color:#7A4A00;margin-bottom:14px;">Finance does not see these until you sign. Check the vendors, amounts and documents, then sign to send each one to Finance, or send it back with a reason.</p>
                         <div class="table-container"><table><thead><tr><th>Payment</th><th>Concept note</th><th>Paid to</th><th>Amount</th><th>Requested</th><th>Actions</th></tr></thead><tbody>
                         ${data.map(p => `<tr>
-                            <td><div><b>${escHtml(p.refNumber)}</b><div style="font-size:11px;color:#6B7280;">${escHtml(p.projectCode || '')}</div></div></td>
+                            <td><div><b>${escHtml(p.refNumber)}</b><div style="font-size:11px;color:#6B7280;">${app._projLabel(p)}</div></div></td>
                             <td><div><a href="#" onclick="event.preventDefault();app.viewConceptNoteDetails('${escHtml(p.conceptNoteRef || '')}')">${escHtml(p.conceptNoteRef || '')}</a><div style="font-size:12px;">${escHtml(p.cnTitle || '')}</div><div style="font-size:11px;color:#6B7280;">Raised by ${escHtml(p.cnRaisedBy || p.staffName || '')}${p.poNumber ? ' · PO ' + escHtml(p.poNumber) : ''}${p.procPreparedBy ? '<br>Prepared by ' + escHtml(p.procPreparedBy) : ''}</div></div></td>
                             <td style="font-size:12px;">${sched(p)}</td>
                             <td style="font-weight:700;">₦${Number(p.amount || 0).toLocaleString()}</td>
@@ -14189,13 +14501,13 @@ ${this._dcPrint(cn, _gv2 && _gv2.name)}
                     if (!rows.length) { el.innerHTML = ''; return; }
                     const sigs = c => this._committeeSeats(c).map(x => `<div style="white-space:nowrap;">${c['poCommittee' + x + 'By'] ? '<span style="color:#059669;">✓</span>' : '<span style="color:#9CA3AF;">◯</span>'} ${this._committeeSeatName(x)}${c['poCommittee' + x + 'By'] ? ': ' + escHtml(c['poCommittee' + x + 'By']) + this._committeeRaised(c, c['poCommittee' + x + 'By']) : ''}</div>`).join('') + this._committeeOutNote(c);
                     const vend = c => { let v = []; try { v = JSON.parse(c.poCommitteeVendorsJson || c.vendorsJson || '[]'); if (typeof v === 'string') v = JSON.parse(v); } catch (e) {}
-                        return (v || []).map(x => `${escHtml(x.name || '')}: ${escHtml(x.items || '')} · ₦${(Number(x.amount || 0) * (x.qty || 1)).toLocaleString()}`).join('<br>'); };
+                        return (v || []).map(x => `${escHtml(x.name || '')}: ${escHtml(x.items || '')} · ₦${(Number(x.amount || 0) * (x.qty || 1)).toLocaleString()}`).join('<br>') + (this._splitOf(c) ? '<div style="font-size:11px;color:#3730A3;font-weight:600;">' + escHtml(this._projTotalsText(this._vendorsByProject(c, v))) + '</div>' : ''); };
                     el.innerHTML = `<div style="background:#EEF2FF;border:2px solid #6366F1;border-radius:12px;padding:20px;margin-bottom:28px;">
                         <h3 style="font-family:'Plus Jakarta Sans', sans-serif;margin-bottom:6px;color:#3730A3;">🏛️ POs waiting for approval before they are created (${rows.length})</h3>
                         <p style="font-size:13px;color:#4338CA;margin-bottom:14px;">Above ₦1m the ED approves the quotation analysis; above ₦5m Finance, the Budget Owner and the ED sign as the procurement committee; above ₦15m M&amp;E and HR also sign. In any order: the PO is created when the last one signs. Any signer can send it back to Procurement.</p>
                         <div class="table-container"><table><thead><tr><th>Ref</th><th>Activity</th><th>Vendors</th><th>This PO</th><th>Approved</th><th>Signatures</th><th>Actions</th></tr></thead><tbody>
                         ${rows.map(c => `<tr>
-                            <td><a href="#" onclick="event.preventDefault();app.viewConceptNote('${c.refNumber}')"><b>${escHtml(c.refNumber)}</b></a><div style="font-size:11px;color:#6B7280;">${escHtml(c.projectCode || '')}</div></td>
+                            <td><a href="#" onclick="event.preventDefault();app.viewConceptNote('${c.refNumber}')"><b>${escHtml(c.refNumber)}</b></a><div style="font-size:11px;color:#6B7280;">${app._projLabel(c)}</div></td>
                             <td>${escHtml(c.activityTitle || '')}<div style="font-size:11px;color:#6B7280;">Raised by ${escHtml(c.staffName || '')}${c.poCommitteeRequestedBy ? ' · sent by ' + escHtml(c.poCommitteeRequestedBy) : ''}</div></td>
                             <td style="font-size:12px;">${vend(c)}${c.quotationAnalysisJson ? `<div><a href="#" onclick="event.preventDefault();app.viewQuotationAnalysis('${c.refNumber}')">Quotation analysis</a></div>` : ''}${c.sanctionsScreeningUrl ? `<div><a href="${escHtml(c.sanctionsScreeningUrl)}" target="_blank" rel="noopener">Sanctions screening</a></div>` : ''}<div style="font-size:11px;color:#4338CA;margin-top:4px;">${this._poTierLabel(c.poCommitteeTier)}</div></td>
                             <td style="font-weight:700;">₦${Number(c.poCommitteeTotal || 0).toLocaleString()}${Number(c.poCommitteeCumulative || 0) > Number(c.poCommitteeTotal || 0) + 0.01 ? `<div style="font-size:11px;color:#6B7280;font-weight:400;">All POs on the note: ₦${Number(c.poCommitteeCumulative).toLocaleString()}</div>` : ''}</td>
@@ -14248,7 +14560,8 @@ ${this._dcPrint(cn, _gv2 && _gv2.name)}
                 } catch (e) { alert('Not sent back: ' + (e.message || e)); }
             },
 
-            _boLimit(cn) { const p = (this.data.projects || []).find(x => x.code === cn.projectCode); return Number((p && p.budgetLimit_bo) || 1000000); },
+            // Shared notes: the whole amount is measured against the lowest limit among the projects, so sharing never avoids the ED
+            _boLimit(cn) { const codes = this._projCodes(cn); return Math.min(...(codes.length ? codes : ['']).map(c => { const p = (this.data.projects || []).find(x => x.code === c); return Number((p && p.budgetLimit_bo) || 1000000); })); },
             // Whose turn on a PO cost increase: the Budget Owner first; above her limit the ED after her pre-signature;
             // the ED also acts on notes the Budget Owner raised herself
             _varianceIsMine(cn) {
@@ -14301,12 +14614,15 @@ ${this._dcPrint(cn, _gv2 && _gv2.name)}
                 const vBase = cn.procurementVariance != null && cn.procurementVariance !== '' ? Number(cn.actualProcurementCost) + Number(cn.procurementVariance) : Number(cn.estimatedCost);
                 const over = vBase > 0
                     ? (((cn.actualProcurementCost - vBase) / vBase) * 100).toFixed(1) : '?';
+                // total within the note, but one project pays more than was approved for it
+                const shareOnly = this._splitOf(cn) && Number(over) <= 0;
+                const overT = shareOnly ? 'What each project pays' : over + '%';
 
                 if (action === 'approve') {
                     // Require BO signature before approving excess
                     const sigData = await this._showSignaturePad(
                         'Approve Variance Excess',
-                        `I, ${this.currentUser}, approve the cost increase of ${over}% for ${refNumber} (₦${Number(cn.estimatedCost).toLocaleString()} → ₦${Number(cn.actualProcurementCost).toLocaleString()}).`
+                        `I, ${this.currentUser}, approve ${shareOnly ? 'the change in what each project pays on the PO: ' + (() => { let v = []; try { v = JSON.parse(cn.vendorsJson || '[]'); if (typeof v === 'string') v = JSON.parse(v); } catch (e) {} return this._projTotalsText(this._vendorsByProject(cn, v)); })() : 'the cost increase of ' + over + '%'} for ${refNumber} (₦${Number(cn.estimatedCost).toLocaleString()} → ₦${Number(cn.actualProcurementCost).toLocaleString()}).`
                     );
                     if (!sigData) return;
 
@@ -14331,7 +14647,7 @@ ${this._dcPrint(cn, _gv2 && _gv2.name)}
                             if (!cRows || !cRows.length) { alert('The approval was NOT saved — you may not have permission, or it was already resolved. Nothing has been recorded.'); return; }
                             await supabaseClient.from('document_signatures').insert([{ docRef: refNumber, docType: 'variance_approval', relatedRef: refNumber,
                                 signerName: this.currentUser, signerRole: this.getUserRole(), signatureData: sigData, signedAt: now, pageContext: 'variance_escalation_approval' }]);
-                            await this._logAudit('concept_notes', refNumber, 'variance_approved', `${over}% variance approved by ${this.currentUser}. Above ₦1,000,000: sent for approval before the PO.`);
+                            await this._logAudit('concept_notes', refNumber, 'variance_approved', `${overT}: variance approved by ${this.currentUser}. Above ₦1,000,000: sent for approval before the PO.`);
                             try {
                                 const req = await this._sendToCommittee(Object.assign({}, cn, { status: 'pending', currentApprover: 'procurement', varianceApprovedBy: this.currentUser, varianceApprovedAt: now }), typeof cn.vendorsJson === 'string' ? cn.vendorsJson : JSON.stringify(cn.vendorsJson || []), null);
                                 // The approver has just seen the vendors, prices and justification and signed: if she is
@@ -14399,7 +14715,7 @@ ${this._dcPrint(cn, _gv2 && _gv2.name)}
                         }]);
 
                         await this._logAudit('concept_notes', refNumber, 'variance_approved',
-                            `${over}% variance approved by ${this.currentUser}. PO ${poNumber} generated. No payment created yet — pending receipt confirmation.`);
+                            `${overT}: variance approved by ${this.currentUser}. PO ${poNumber} generated. No payment created yet — pending receipt confirmation.`);
                         this.clearCache();
                         alert(`✅ Variance approved.\n\nPO ${poNumber} has been generated. You can now preview/share it with the vendor(s). No payment is created until receipt is confirmed.`);
                         this.showView('approvals');
@@ -14537,12 +14853,12 @@ ${this._dcPrint(cn, _gv2 && _gv2.name)}
                         cn.currentApprover === "ed" ? "ED" :
                         cn.status === "approved" ? (cn.procurementComplete ? "Payment/Retirement" : "Approved") :
                         cn.status === "rejected" ? "Rejected" : "—";
-                    var searchBlob = [cn.refNumber, cn.staffName, cn.activityTitle, cn.projectCode, cn.status].filter(Boolean).join(' ').toLowerCase();
+                    var searchBlob = [cn.refNumber, cn.staffName, cn.activityTitle, app._projLabel(cn), cn.status].filter(Boolean).join(' ').toLowerCase();
                     return '<tr data-search="' + escHtml(searchBlob) + '">' +
                         '<td style="font-weight:600;font-size:12px;">' + cn.refNumber + '</td>' +
                         '<td>' + cn.staffName + '</td>' +
                         '<td style="max-width:150px;font-size:12px;">' + (cn.activityTitle||"").substring(0,45) + (cn.activityTitle && cn.activityTitle.length > 45 ? "…" : "") + '</td>' +
-                        '<td style="font-size:12px;">' + (cn.projectCode||"—") + '</td>' +
+                        '<td style="font-size:12px;">' + (app._projLabel(cn)||"—") + '</td>' +
                         '<td>' + money(cn.estimatedCost) + '</td>' +
                         '<td>' + (cn.actualProcurementCost ? money(cn.actualProcurementCost) : "—") + '</td>' +
                         '<td>' + badge(cn.status) + '</td>' +
@@ -14560,12 +14876,12 @@ ${this._dcPrint(cn, _gv2 && _gv2.name)}
                 '<input type="text" placeholder="Filter by ref, staff, project or status…" oninput="app._filterSOTable(this,\'soPaymentsTbl\')" style="width:100%;padding:9px 14px;border:1px solid var(--border);border-radius:8px;font-size:13px;margin-bottom:14px;box-sizing:border-box;">' +
                 '<div class="table-container"><table id="soPaymentsTbl"><thead><tr><th>Ref</th><th>Staff</th><th>Amount</th><th>Project</th><th>Bank</th><th>Status</th><th>Requested</th><th>Processed</th></tr></thead><tbody>' +
                 pays.map(function(p) {
-                    var searchBlob = [p.refNumber, p.staffName, p.projectCode, p.status, p.bankName].filter(Boolean).join(' ').toLowerCase();
+                    var searchBlob = [p.refNumber, p.staffName, app._projLabel(p), p.status, p.bankName].filter(Boolean).join(' ').toLowerCase();
                     return '<tr data-search="' + escHtml(searchBlob) + '">' +
                         '<td style="font-weight:600;font-size:12px;">' + p.refNumber + '</td>' +
                         '<td>' + p.staffName + '</td>' +
                         '<td style="font-weight:600;color:#059669;">' + money(p.amount) + '</td>' +
-                        '<td style="font-size:12px;">' + (p.projectCode||"—") + '</td>' +
+                        '<td style="font-size:12px;">' + (app._projLabel(p)||"—") + '</td>' +
                         '<td style="font-size:11px;color:var(--text-muted);">' + (p.bankName ? p.bankName + " · " + (p.accountNumber||"") : "—") + '</td>' +
                         '<td>' + badge(p.status) + '</td>' +
                         '<td style="font-size:12px;">' + fmt(p.requestDate) + '</td>' +
@@ -14763,7 +15079,7 @@ ${this._dcPrint(cn, _gv2 && _gv2.name)}
                 // breakdowns), in pages of 500, so large tables load quickly and a
                 // read never stops at the 1,000-row limit. Each part loads on its
                 // own, so one slow or failed read no longer blanks the other tabs.
-                const PAY_COLS = ['refNumber','conceptNoteRef','staffName','projectCode','amount','accountName','accountNumber','bankName','status','paidDate','processedBy','requestDate'];
+                const PAY_COLS = ['refNumber','conceptNoteRef','staffName','projectCode','projectSplit','amount','accountName','accountNumber','bankName','status','paidDate','processedBy','requestDate'];
                 const RET_COLS = ['refNumber','paymentRef','staffName','actualSpent','amountReturned','amountAdvanced','status','approvedBy','rejectedBy','approvedDate','rejectedDate','rejectionReason','submittedDate'];
                 // Non-admins (who can reach this page by keyboard shortcut) only ever receive their own rows
                 const own = isAdmin ? null : (q => q.eq('staffName', this.currentUser));
@@ -14915,7 +15231,7 @@ ${this._dcPrint(cn, _gv2 && _gv2.name)}
                     </select>
                     <select id="payProjectFilter" onchange="app._applyAuditFilter('pay')" style="padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;">
                         <option value="">All Projects</option>
-                        ${[...new Set(payments.map(p=>p.projectCode).filter(Boolean))].map(c=>`<option>${c}</option>`).join('')}
+                        ${[...new Set(payments.flatMap(p=>this._projCodes(p)))].map(c=>`<option>${c}</option>`).join('')}
                     </select>`)}
                 <div id="payTable" style="overflow-x:auto;">
                 <table style="width:100%;border-collapse:collapse;min-width:900px;">
@@ -14944,13 +15260,13 @@ ${this._dcPrint(cn, _gv2 && _gv2.name)}
                                 : `<span style="color:#f57c00;font-size:11px;">⏳ Pending</span>`;
                         const rowBg = p.status === 'paid' ? '' : p.status === 'rejected' ? 'background:#fff5f5;' : '';
                         return `<tr class="_payRow"
-                            data-search="${[p.refNumber,p.conceptNoteRef,p.staffName,p.projectCode,p.accountName,p.bankName,p.status].join(' ').toLowerCase()}"
-                            data-date="${p.requestDate?.slice(0,10)||''}" data-status="${p.status||''}" data-project="${p.projectCode||''}"
+                            data-search="${[p.refNumber,p.conceptNoteRef,p.staffName,this._projCodes(p).join(' '),p.accountName,p.bankName,p.status].join(' ').toLowerCase()}"
+                            data-date="${p.requestDate?.slice(0,10)||''}" data-status="${p.status||''}" data-project="${this._projCodes(p).join('|')}"
                             style="border-bottom:1px solid var(--border);${rowBg}font-size:12px;">
                             <td style="padding:10px 12px;font-weight:700;color:var(--primary);">${p.refNumber}</td>
                             <td style="padding:10px 12px;">${p.conceptNoteRef||'—'}<br><span style="font-size:10px;color:var(--text-muted);">${escHtml(cn?.activityTitle?.slice(0,28)||'')}</span></td>
                             <td style="padding:10px 12px;">${p.staffName}</td>
-                            <td style="padding:10px 12px;">${p.projectCode||'—'}</td>
+                            <td style="padding:10px 12px;">${app._projLabel(p)||'—'}</td>
                             <td style="padding:10px 12px;text-align:right;font-weight:700;">₦${Number(p.amount||0).toLocaleString()}</td>
                             <td style="padding:10px 12px;">${p.accountName||'—'}<br><span style="font-size:10px;color:var(--text-muted);">${p.accountNumber||''}</span></td>
                             <td style="padding:10px 12px;">${p.bankName||'—'}</td>
@@ -14993,7 +15309,7 @@ ${this._dcPrint(cn, _gv2 && _gv2.name)}
                     </select>
                     <select id="retProjectFilter" onchange="app._applyAuditFilter('ret')" style="padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;">
                         <option value="">All Projects</option>
-                        ${[...new Set(rets.map(r => payments.find(p=>p.refNumber===r.paymentRef)?.projectCode).filter(Boolean))].map(c=>`<option>${c}</option>`).join('')}
+                        ${[...new Set(rets.map(r => payments.find(p=>p.refNumber===r.paymentRef)).filter(Boolean).flatMap(p => this._projCodes(p)))].map(c=>`<option>${c}</option>`).join('')}
                     </select>`)}
                 <div id="retTable" style="overflow-x:auto;">
                 <table style="width:100%;border-collapse:collapse;min-width:900px;">
@@ -15019,13 +15335,13 @@ ${this._dcPrint(cn, _gv2 && _gv2.name)}
                         const varColour = variance > 0 ? '#e53935' : variance < 0 ? '#2e7d32' : 'var(--text-muted)';
                         const cnRef = pay?.conceptNoteRef;
                         return `<tr class="_retRow"
-                            data-search="${[r.refNumber,r.paymentRef,r.staffName,r.status,cnRef||'',pay?.projectCode||''].join(' ').toLowerCase()}"
-                            data-date="${r.submittedDate?.slice(0,10)||''}" data-status="${r.status||''}" data-project="${pay?.projectCode||''}"
+                            data-search="${[r.refNumber,r.paymentRef,r.staffName,r.status,cnRef||'',this._projCodes(pay).join(' ')].join(' ').toLowerCase()}"
+                            data-date="${r.submittedDate?.slice(0,10)||''}" data-status="${r.status||''}" data-project="${this._projCodes(pay).join('|')}"
                             style="border-bottom:1px solid var(--border);font-size:12px;">
                             <td style="padding:10px 12px;font-weight:700;color:var(--primary);">${r.refNumber}</td>
                             <td style="padding:10px 12px;">${r.paymentRef||'—'}</td>
                             <td style="padding:10px 12px;">${r.staffName}</td>
-                            <td style="padding:10px 12px;">${pay?.projectCode||'—'}</td>
+                            <td style="padding:10px 12px;">${pay ? app._projLabel(pay)||'—' : '—'}</td>
                             <td style="padding:10px 12px;text-align:right;">₦${Number(advance).toLocaleString()}</td>
                             <td style="padding:10px 12px;text-align:right;font-weight:700;">₦${Number(r.actualSpent||0).toLocaleString()}</td>
                             <td style="padding:10px 12px;text-align:right;">₦${Number(r.amountReturned||0).toLocaleString()}</td>
@@ -15063,7 +15379,7 @@ ${this._dcPrint(cn, _gv2 && _gv2.name)}
                               && (!from    || date >= from)
                               && (!to      || date <= to)
                               && (!status  || rowStatus.includes(status))
-                              && (!project || rowProj === project);
+                              && (!project || rowProj.split('|').includes(project));
                     row.style.display = show ? '' : 'none';
                     if (show) visible++;
                 });
@@ -15090,8 +15406,9 @@ ${this._dcPrint(cn, _gv2 && _gv2.name)}
                     const allPay = this._auditPayments||[];
                     const visibleRefs = new Set(rows.map(r=>r.dataset.search?.split(' ')[0]));
                     const data = allPay.filter(p=>visibleRefs.has(p.refNumber?.toLowerCase()));
-                    headers = ['Payment Ref','CN Ref','Staff','Project','Amount','Account Name','Account No','Bank','Status','Paid Date','Processed By'];
-                    const csv = [headers, ...data.map(p=>[p.refNumber,p.conceptNoteRef||'',p.staffName,p.projectCode||'',p.amount,`"${p.accountName||''}"`,p.accountNumber||'',`"${p.bankName||''}"`,p.status,p.paidDate||'',p.processedBy||''])].map(r=>r.join(',')).join('\n');
+                    headers = ['Payment Ref','CN Ref','Staff','Project','Amount','Account Name','Account No','Bank','Status','Paid Date','Processed By','Shared Cost'];
+                    const onlyProj = document.getElementById('payProjectFilter')?.value || '';
+                    const csv = [headers, ...data.flatMap(p=>this._exportShares(p, onlyProj).map(sh=>[p.refNumber,p.conceptNoteRef||'',p.staffName,sh.code,sh.amt(p.amount),`"${p.accountName||''}"`,p.accountNumber||'',`"${p.bankName||''}"`,p.status,p.paidDate||'',p.processedBy||'',sh.note]))].map(r=>r.join(',')).join('\n');
                     const a = document.createElement('a'); a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv); a.download = 'payments_ledger.csv'; a.click(); return;
                 }
                 if (prefix === 'ret') {
@@ -15148,15 +15465,17 @@ ${this._dcPrint(cn, _gv2 && _gv2.name)}
                     <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;">
                         <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Name *</label><input type="text" id="vName_${id}" list="vendorNames" autocomplete="off" onchange="app._poVendorPicked(${id})" placeholder="Vendor/company name" style="${s}"></div>
                         <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Phone *</label><input type="text" id="vPhone_${id}" placeholder="e.g. 08012345678" style="${s}"></div>
-                        <div style="grid-column:1/-1"><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Goods/Services Supplied *</label><textarea id="vItems_${id}" rows="2" placeholder="One item per line" style="${s}resize:vertical;"></textarea></div>
+                        <div style="grid-column:1/-1"><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Goods/Services Supplied *</label><textarea id="vItems_${id}" onchange="app._poLines(${id})" rows="2" placeholder="One item per line" style="${s}resize:vertical;"></textarea></div>
+                        <div id="vLines_${id}" style="grid-column:1/-1"></div>
                         <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Invoice No.</label><input type="text" id="vInvoice_${id}" placeholder="Invoice number" style="${s}"></div>
                         <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Amount (₦)</label><input type="number" id="vAmount_${id}" min="0" step="0.01" placeholder="0" style="${s}" oninput="app._recalcVendorTotal()"></div>
-                        <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Quantity Received *</label><input type="number" id="vQty_${id}" min="1" step="1" value="1" placeholder="e.g. 10" style="${s}"></div>
+                        <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Quantity Received *</label><input type="number" id="vQty_${id}" min="1" step="1" value="1" placeholder="e.g. 10" style="${s}" oninput="app._recalcVendorTotal()"></div>
                         <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Delivery time agreed (days after the PO) *</label><input type="number" id="vDays_${id}" min="0" step="1" placeholder="0 = same day" style="${s}"></div>
                         <div><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Quality / Condition *</label><select id="vQuality_${id}" style="${s}background:white;"><option value="Good">✅ Good</option><option value="Partial">⚠️ Partial / Minor Issues</option><option value="Poor">❌ Poor / Rejected</option></select></div>
                         <div style="grid-column:1/-1"><label style="font-size:12px;font-weight:600;display:block;margin-bottom:4px;">Address/Contact</label><textarea id="vAddress_${id}" rows="2" placeholder="Optional" style="${s}resize:vertical;min-height:60px;"></textarea></div>
                     </div>`;
                 container.appendChild(div);
+                this._poLines(id);
             },
 
             _removeVendorBlock(id) {
@@ -15175,6 +15494,7 @@ _recalcVendorTotal() {
         const qty = parseFloat(document.getElementById('vQty_' + m[1])?.value) || 1;
         if (amt > 0) { total += amt * qty; count++; }
     });
+    app._poProjShow();
     const display = document.getElementById('vendorTotalDisplay');
     if (!display) return;
     if (count > 1) {
@@ -15205,6 +15525,7 @@ _recalcVendorTotal() {
                         qty:       parseInt(document.getElementById('vQty_'     + id)?.value)   || 1,
                         quality:   (document.getElementById('vQuality_' + id)?.value || 'Good'),
                         address:   (document.getElementById('vAddress_' + id)?.value || '').trim(),
+                        ...(document.querySelector('input[name="vl_' + id + '"]') ? { cnLines: this._pickedLines('vl_' + id) } : {}),
                         ...(document.getElementById('vDays_' + id) ? { deliverDays: document.getElementById('vDays_' + id).value === '' ? null : Number(document.getElementById('vDays_' + id).value) } : {}),
                     });
                 });
