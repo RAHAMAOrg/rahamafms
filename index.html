@@ -8629,7 +8629,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 const qPaid = allPay.filter(p => p.status==='paid' && p.paidDate && new Date(p.paidDate) >= qtrStart);
                 const qCNs  = allCN.filter(c => c.submittedDate && new Date(c.submittedDate) >= qtrStart);
                 const qRets = allRet.filter(r => r.status==='approved' && r.approvedDate && new Date(r.approvedDate) >= qtrStart);
-                const unretired = allPay.filter(p => p.status==='paid' && !allRet.find(r=>r.paymentRef===p.refNumber));
+                const unretired = allPay.filter(p => p.status==='paid' && p.payMode !== 'vehicle' && !allRet.find(r=>r.paymentRef===p.refNumber));
 
                 const byProject = this._allProjects().filter(p => this._projInYear(p, String(now.getFullYear()))).map(proj => {
                     const paid = qPaid.reduce((s,p)=>s+this._partOf(p, proj.code, p.amount),0);
@@ -8885,7 +8885,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 'projectSplit','itemSplit','vendorsJson','receivedJson','requiresProcurement','travelRequired','securityStatus','securityRiskLevel','securityClearedBy','approvedBy','approvedDate',
                 'budgetOwnerApprovedBy','budgetOwnerSignedAt','poNumber','poGeneratedAt','grrNumber','actualProcurementCost','procurementVariance','submittedDate'],
                 'submittedDate', false),
-            this._fetchReportRows('payments', ['refNumber','conceptNoteRef','projectCode','projectSplit','amount','status','reviewedBy','financeApprovedBy','processedBy','paidDate','requestDate'], 'requestDate', false),
+            this._fetchReportRows('payments', ['refNumber','conceptNoteRef','projectCode','projectSplit','amount','status','payMode','reviewedBy','financeApprovedBy','processedBy','paidDate','requestDate'], 'requestDate', false),
             this._fetchReportRows('retirements', ['refNumber','paymentRef','staffName','status','actualSpent','amountReturned','submittedDate','approvedBy','approvedDate','rejectedDate','rejectionReason'], 'submittedDate', false)
         ]);
         // Surface errors — previously a failed query silently became an empty
@@ -8960,7 +8960,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
         if (pay && pay.status === 'pending')  return '6. Payment awaiting review';
         if (pay && pay.status === 'reviewed') return '7. Payment awaiting final approval';
         if (pay && pay.status === 'finance_approved') return '8. Payment awaiting final approval';
-        if (pay && pay.status === 'paid' && !ret) return '9. Paid — retirement outstanding';
+        if (pay && pay.status === 'paid' && !ret) return pay.payMode === 'vehicle' ? '11. Complete — vehicle charge, no retirement needed' : '9. Paid — retirement outstanding';
         if (ret && ret.status === 'pending')  return '10. Retirement submitted';
         if (ret && ret.status === 'approved') return '11. Complete — retirement approved';
         if (ret && ret.status === 'rejected') return '12. Retirement rejected';
@@ -9025,7 +9025,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
             pay ? (pay.processedBy || '') : '',
             pay ? fmt(pay.paidDate) : '',
             ret ? ret.refNumber : '',
-            ret ? ret.status : (pay && pay.status === 'paid' ? 'not retired' : ''),
+            ret ? ret.status : (pay && pay.status === 'paid' ? (pay.payMode === 'vehicle' ? 'not needed' : 'not retired') : ''),
             ret ? (paySh ? Math.round(Number(ret.actualSpent || 0) * payF(sh.code) * 100) / 100 : ret.actualSpent) : '',
             ret ? (paySh ? Math.round(Number(ret.amountReturned || 0) * payF(sh.code) * 100) / 100 : ret.amountReturned) : '',
             ret ? fmt(ret.submittedDate) : '',
