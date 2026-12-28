@@ -533,6 +533,14 @@
         .panel.attn .pills { flex-direction: column; gap: 0; margin: 0; } .panel.attn .pill { width: 100%; justify-content: flex-start; border-radius: 0; background: none !important; border: 0; border-top: 1px solid #EDF2EF; padding: 12px 4px; font-size: 14px; text-align: left; }
         .panel.attn .pill:first-child { border-top: 0; } .panel.attn .pill.red { color: #9A3412; } .panel.attn .pill.amber { color: #8A4B08; } .panel.attn .pill:hover { background: #F6FAF7 !important; }
         .panel .kpis { margin-bottom: 0; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)) !important; } .kpi .k-v { font-size: 22px !important; line-height: 1.2; overflow-wrap: anywhere; white-space: normal !important; }
+        .bud-t td, .bud-t th { padding: 14px 12px; } .bud-t .num { white-space: nowrap; } .bud-t th.num { white-space: normal; } .bud-t .bud-v { width: 24%; min-width: 170px; } .bud-s { font-size: 12px; font-weight: 400; color: var(--text-muted); margin-top: 3px; }
+        .pay-t th, .pay-t td { padding: 12px 10px; font-size: 13px; }
+        @media (max-width: 1240px) { .bud-t th, .bud-t td { padding: 10px 7px; font-size: 13px; } .bud-t th { letter-spacing: 0; font-size: 12px; } .bud-t .bud-v { min-width: 130px; } }
+        @media (min-width: 701px) and (max-width: 1130px) { .bud-t th, .bud-t td { padding: 10px 5px; font-size: 12px; } .bud-t:not(.pay-t) { table-layout: fixed; } .bud-t:not(.pay-t) th:first-child { width: 21%; } .bud-t:not(.pay-t) th:last-child { width: 19%; } .bud-t .bud-v { min-width: 0; } .bud-t td:first-child * { white-space: normal !important; overflow-wrap: anywhere; } .bud-t th { font-size: 11px; } }
+        @media (max-width: 700px) {
+            table.bud-t.rp-tbl td.bud-v { display: block !important; text-align: left !important; } table.bud-t.rp-tbl td.bud-v::before { display: block; max-width: none; margin-bottom: 8px; }
+            table.bud-t.rp-tbl td:first-child { flex-wrap: wrap; } table.bud-t.rp-tbl .bud-s { overflow-wrap: anywhere; }
+        }
         .rpt-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); gap: 14px; margin-bottom: 8px; }
         .rpt-card { background: #fff; border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
         .rpt-card span { font-size: 13px; font-weight: 600; color: var(--text-muted); } .rpt-card b { font-size: 24px; font-weight: 800; line-height: 1.2; overflow-wrap: anywhere; } .rpt-card small { font-size: 12.5px; color: var(--text-muted); }
@@ -3059,6 +3067,8 @@ button,input,select,textarea{font-family:inherit}
                 const needN = (await needP).filter(i => !i.need_by).length;
                 if (needN) extra.push(['Purchases that need your reason', needN, 'app.openMyPlanNeeds()', 'procPlans']);
                 if (this._ppRoles().includes(role)) extra.push([role === 'procurement' ? 'Procurement plans sent back to you' : 'Procurement plans to sign', plans.filter(p => this._ppWaitsForMe(p) || (role === 'procurement' && p.status === 'returned')).length, "app.showView('procPlans')"]);
+                if (['budgetOwner', 'ed'].includes(role)) { const mr = await safe(supabaseClient.from('fleet_maintenance_requests').select('status,approver,requested_by,bo_by').eq('status', 'pending')), mn = mr.filter(m => this._mrWaitsForMe(m)).length;
+                    if (mn) extra.push(['Vehicle maintenance to approve', mn, "app._fleetTab='maintenance';app.showView('fleet')"]); }
                 const fl = fleet.filter(r => this._frWaitsForMe(r)).length + gaps.filter(g => (role === 'procurement' && ['open', 'rejected'].includes(g.status)) || (g.status === 'explained' && g.approver === role)).length;
                 if (fl || ['procurement', 'budgetOwner'].includes(role)) extra.push(['Vehicle requests and trips', fl, "app.showView('fleet')"]);
                 const sr = store.filter(r => this._srWaitsForMe(r)).length;
@@ -3082,9 +3092,10 @@ button,input,select,textarea{font-family:inherit}
             },
             async _dashSearch(q) {
                 q = String(q || '').trim(); if (!q) return;
-                const scr = /^(CN|PP-|VR-|SR-|PAY|PO-|GRR)/i.test(q) ? [] : this._findScreens(q);
+                const scr = /^(CN|PP-|VR-|MR-|SR-|PAY|PO-|GRR)/i.test(q) ? [] : this._findScreens(q);
                 const scrHtml = scr.length ? `<p style="font-size:13px;font-weight:700;margin:0 0 6px;">Screens</p>` + scr.map(x => `<div class="q-row" onclick="document.getElementById('dsOverlay').remove();app._secOpen('${x.k}')"><span><b style="background:none;color:var(--text);padding:0;font-size:14px;">${escHtml(x.t)}</b> <span style="font-size:13px;">${escHtml(x.where)} · ${escHtml(x.sub)}</span></span></div>`).join('') + '<p style="font-size:13px;font-weight:700;margin:14px 0 6px;">Records</p>' : '';
                 const up = q.toUpperCase();
+                if (/^MR-/.test(up)) { await this.viewMaintenance(up); return; }
                 if (/^(CN|PP-|VR-|SR-)/.test(up)) {
                     const cn = (this.data.conceptNotes || []).find(c => c.refNumber.toUpperCase() === up);
                     if (cn || !/^CN/.test(up)) { if (/^SR-/.test(up)) { this._storeTab = 'requests'; this.showView('store'); return; } return this.viewConceptNoteDetails(cn ? cn.refNumber : up); }
@@ -7774,6 +7785,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 if (String(refNumber || '').startsWith('PP-')) return this.viewProcPlan(refNumber);
                 if (String(refNumber || '').startsWith('PD-')) return this.openMyPlanNeeds();
                 if (String(refNumber || '').startsWith('VR-')) return this.viewFleetRequest(refNumber);
+                if (String(refNumber || '').startsWith('MR-')) return this.viewMaintenance(refNumber);
                 if (String(refNumber || '').startsWith('SA-')) return this.viewSalaryAdvance(refNumber);
                 if (String(refNumber || '').startsWith('SR-')) { this._storeTab = 'requests'; return this.showView('store'); }
                 const r = await this._viewConceptNoteDetailsInner(refNumber);
@@ -8102,7 +8114,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                             <select id="rptYear" onchange="app._setReportYear(this.value)" style="padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;background:#fff;min-width:110px;">
                                 ${years.map(y => `<option ${y === Y ? 'selected' : ''}>${y}</option>`).join('')}<option value="" ${!Y ? 'selected' : ''}>All years</option></select></div>
                         <div><label for="rptProject" style="font-size:11px;font-weight:700;color:#173D2B;text-transform:uppercase;letter-spacing:.4px;display:block;margin-bottom:6px;">Project</label>
-                            <select id="rptProject" onchange="app._setReportProject(this.value)" style="padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;background:#fff;min-width:260px;">
+                            <select id="rptProject" onchange="app._setReportProject(this.value)" style="padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;font-family:inherit;background:#fff;width:100%;min-width:min(260px,100%);max-width:420px;">
                                 <option value="">All projects</option>
                                 ${yearProjects.map(p => `<option value="${escHtml(p.code)}" ${p.code === selProj ? 'selected' : ''}>${escHtml(p.code)} — ${escHtml(p.name)}${p.active ? '' : ' (closed)'}</option>`).join('')}
                             </select></div>
@@ -8117,13 +8129,13 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                             <div class="rpt-card"><span>Available</span><b style="color:${left < 0 ? '#B42318' : 'inherit'};">${_n(left)}</b><small>On open projects, after all spending to date</small></div>
                         </div>
                         <h3 style="margin:22px 0 12px;font-family:'Plus Jakarta Sans', sans-serif;">Project budget status</h3>
-                    <div class="table-container"><table><thead><tr>
+                    <div class="table-container"><table class="bud-t"><thead><tr>
                         <th>Project</th><th class="num">Total Budget</th>
-                        ${Y ? `<th class="num">Spent in ${Y}</th>` : ''}<th class="num">Spent to date</th><th class="num">Committed (Pending)</th><th class="num">Available</th>
-                        <th>Spend vs Time</th><th>Variance</th>
+                        <th class="num">Spent to date</th><th class="num">Committed</th><th class="num">Available</th>
+                        <th>Spend vs Time</th>
                     </tr></thead><tbody data-nopg="1">
                     ${projectStats.map(p => {
-                        const v = p.variance;
+                        const v = p.variance, nr = n => `<span title="₦${Number(n || 0).toLocaleString()}">₦${Math.round(Number(n || 0)).toLocaleString()}</span>`;
                         // Underspend is the donor risk, so green means on pace, not unspent.
                         const vTone = v === null ? { c:'#4B5A52', t:'—', l:'no period' }
                             : v < -25 ? { c:'#B42318', t:v.toFixed(0)+' pts', l:'well behind' }
@@ -8134,26 +8146,25 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                         const fillTone = v === null ? '' : (v < -25 || v > 25) ? 'danger' : (v < -10 || v > 10) ? 'warning' : '';
                         return `<tr>
                         <td>${projChip(p.code)}<div style="margin-top:4px;">${escHtml(p.name)}</div>${this._projState(p)[0] === 'Open' ? '' : `<div style="margin-top:4px;">${this._projChipState(p)}</div>`}</td>
-                        <td class="num">₦${p.budget.toLocaleString()}</td>
-                        ${Y ? `<td class="num">₦${p.spentYear.toLocaleString()}</td>` : ''}
-                        <td class="num" style="font-weight:${p.spent>0?'700':'400'};">₦${p.spent.toLocaleString()}</td>
-                        <td class="num" style="color:${p.committed>0?'#8A4B08':'inherit'};">₦${p.committed.toLocaleString()}</td>
-                        <td class="num" style="color:${p.available<0?'#B42318':p.active===false?'#4B5A52':'inherit'};font-weight:${p.active===false?'400':'700'};">₦${p.available.toLocaleString()}${p.active===false?'<div style="font-size:12px;">unspent at close</div>':''}</td>
-                        <td style="min-width:150px;">
+                        <td class="num" data-label="Total budget">${nr(p.budget)}</td>
+                        <td class="num" data-label="Spent to date" style="font-weight:${p.spent>0?'700':'400'};"><div>${nr(p.spent)}${Y && p.spent > 0 ? `<div class="bud-s">${Math.round(p.spentYear) === Math.round(p.spent) ? 'all in ' + Y : nr(p.spentYear) + ' in ' + Y}</div>` : ''}</div></td>
+                        <td class="num" data-label="Committed" style="color:${p.committed>0?'#8A4B08':'inherit'};">${nr(p.committed)}</td>
+                        <td class="num" data-label="Available" style="color:${p.available<0?'#B42318':p.active===false?'#4B5A52':'inherit'};font-weight:${p.active===false?'400':'700'};"><div>${nr(p.available)}${p.active===false?'<div class="bud-s">unspent at close</div>':''}</div></td>
+                        <td class="bud-v">
                             <div style="position:relative;">
                                 <div class="budget-bar" style="margin:0;">
                                     <div class="budget-fill ${fillTone}" style="width:${p.percentUsed}%"></div>
                                 </div>
                                 ${p.elapsedPct !== null ? `<div title="Elapsed: ${p.elapsedPct.toFixed(0)}% of grant period" style="position:absolute;top:-3px;left:${p.elapsedPct.toFixed(1)}%;width:2px;height:14px;background:#17251E;"></div>` : ''}
                             </div>
-                            <div style="font-size:11px;color:var(--text-muted);margin-top:5px;">
+                            ${p.active===false ? '' : `<div style="color:${vTone.c};font-weight:700;font-size:13px;margin-top:6px;">${vTone.l === 'no period' ? 'No dates set' : vTone.l[0].toUpperCase() + vTone.l.slice(1) + ' (' + vTone.t + ')'}</div>`}
+                            <div class="bud-s">
                                 ${p.percentUsed}% spent${p.elapsedPct !== null ? ` · ${p.elapsedPct.toFixed(0)}% elapsed · ${p.periodNote}` : ' · no period set'}
                             </div>
                         </td>
-                        <td style="color:${vTone.c};font-weight:700;white-space:nowrap;">${vTone.t}<div style="font-size:11px;font-weight:600;">${vTone.l}</div></td>
                     </tr>`; }).join('')}
                     </tbody></table></div>
-                    <p style="font-size:11px;color:var(--text-muted);margin-top:8px;">The vertical marker shows how far through the grant period each project is. Variance is spend minus elapsed time — negative means underspending, which is the usual donor risk. ${this._payrollNote()}</p>
+                    <p style="font-size:11px;color:var(--text-muted);margin-top:8px;">The black line on each bar shows how much of the project's time has passed. The points show how far spending is behind (−) or ahead (+) of time. Amounts are rounded to the nearest naira. ${this._payrollNote()}</p>
                     <div id="projMoney"></div>
 
                     </div>
@@ -8167,7 +8178,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                         <div class="rpt-cards">
                             <div class="rpt-card"><span>Concept notes awaiting review</span><b>${this.data.conceptNotes.filter(cn => cn.status === 'pending' && (!selProj || this._onProject(cn, selProj))).length}</b><small>${selProj ? escHtml(selProj) : 'All projects'}</small></div>
                             <div class="stat-card danger" style="margin:0;"><h3>Unretired Advances</h3><div class="stat-value">${(() => {
-                            const un = paidPayments.filter(p => !allRetirements.find(r => r.paymentRef === p.refNumber));
+                            const un = paidPayments.filter(p => p.payMode !== 'vehicle' && !allRetirements.find(r => r.paymentRef === p.refNumber));
                             app._unretiredAging = un.reduce((a, p) => {
                                 const d = p.paidDate ? Math.floor((Date.now() - new Date(p.paidDate)) / 86400000) : null;
                                 if (d === null) a.unknown++; else if (d > 60) a.over60++; else if (d > 30) a.d30to60++; else a.under30++;
@@ -8184,11 +8195,9 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                         </div>
                     <h3 style="margin-top:0;margin-bottom:6px;font-family:'Plus Jakarta Sans', sans-serif;">Payment & Retirement Status</h3>
                     <p style="font-size:13px;color:var(--text-muted);margin-bottom:16px;">Payments ${Y ? 'in ' + Y : 'in all years'} with their linked retirement status</p>
-                    <div class="table-container"><table><thead><tr>
-                        <th>Payment Ref</th><th>Staff</th><th>Project</th><th>Amount</th>
-                        <th>Payment Status</th><th>Paid Date</th>
-                        <th>Retirement Ref</th><th>Retirement Status</th><th>Retired Date</th>
-                        <th>Variance</th>
+                    <div class="table-container"><table class="bud-t pay-t"><thead><tr>
+                        <th>Payment</th><th>Staff</th><th>Project</th><th class="num">Amount</th>
+                        <th>Paid</th><th>Retirement</th><th class="num">Difference</th>
                     </tr></thead><tbody>
                     ${scopedPayments.filter(inYear).map(p => {
                         const ret = allRetirements.find(r => r.paymentRef === p.refNumber);
@@ -8196,16 +8205,13 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                         const retBadge = !ret ? '' : ret.status === 'approved' ? 'status-approved' : ret.status === 'rejected' ? 'status-rejected' : 'status-pending';
                         const variance = ret && p.amount && ret.actualSpent != null ? (p.amount - ret.actualSpent) : null;
                         return `<tr>
-                            <td style="font-weight:600;">${p.refNumber}</td>
-                            <td>${p.staffName}</td>
-                            <td>${app._projLabel(p)||'—'}</td>
-                            <td>₦${Number(p.amount||0).toLocaleString()}</td>
-                            <td><span class="status-badge ${payBadge}">${p.status}</span></td>
-                            <td style="font-size:12px;">${p.paidDate?new Date(p.paidDate).toLocaleDateString('en-NG'):'—'}</td>
-                            <td style="font-size:12px;">${ret?ret.refNumber:'—'}</td>
-                            <td>${ret?`<span class="status-badge ${retBadge}">${ret.status}</span>`:'<span style="font-size:12px;color:#999;">Not yet retired</span>'}</td>
-                            <td style="font-size:12px;">${ret&&ret.approvedDate?new Date(ret.approvedDate).toLocaleDateString('en-NG'):'—'}</td>
-                            <td style="font-size:12px;font-weight:${variance!=null?'700':'400'};color:${variance!=null?(variance>0?'#1F6F4A':variance<0?'#B42318':'inherit'):'inherit'};">${variance!=null?(variance>=0?'+':'')+'₦'+Math.abs(variance).toLocaleString():'—'}</td>
+                            <td style="font-weight:600;">${escHtml(p.refNumber)}</td>
+                            <td data-label="Staff">${escHtml(p.staffName || '')}</td>
+                            <td data-label="Project">${app._projLabel(p)||'—'}</td>
+                            <td class="num" data-label="Amount">₦${Number(p.amount||0).toLocaleString()}</td>
+                            <td data-label="Paid"><div><span class="status-badge ${payBadge}">${p.status}</span><div class="bud-s">${p.paidDate?new Date(p.paidDate).toLocaleDateString('en-NG'):''}</div></div></td>
+                            <td data-label="Retirement"><div>${ret?`<span class="status-badge ${retBadge}">${ret.status}</span><div class="bud-s">${escHtml(ret.refNumber)}${ret.approvedDate?' · '+new Date(ret.approvedDate).toLocaleDateString('en-NG'):''}</div>`:`<span style="font-size:12px;color:#6B7280;">${p.payMode === 'vehicle' ? 'Vehicle charge, not needed' : 'Not yet retired'}</span>`}</div></td>
+                            <td class="num" data-label="Difference" style="font-size:12px;font-weight:${variance!=null?'700':'400'};color:${variance!=null?(variance>0?'#1F6F4A':variance<0?'#B42318':'inherit'):'inherit'};">${variance!=null?(variance>=0?'+':'−')+'₦'+Math.abs(variance).toLocaleString():'—'}</td>
                         </tr>`;
                     }).join('')}
                     </tbody></table></div>
@@ -8224,7 +8230,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                                     <option value="approvedDate">Approved</option>
                                     <option value="paidDate">Payment made</option>
                                 </select></div>
-                            <div style="display:flex;gap:8px;">
+                            <div style="display:flex;gap:8px;flex-wrap:wrap;">
                                 <button type="button" class="action-btn" onclick="app._setReportRange('month')" style="font-size:12px;">This month</button>
                                 <button type="button" class="action-btn" onclick="app._setReportRange('quarter')" style="font-size:12px;">This quarter</button>
                                 <button type="button" class="action-btn" onclick="app._setReportRange('year')" style="font-size:12px;">This year</button>
@@ -9180,7 +9186,8 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                         supabaseClient.from('fleet_requests').select('*').eq('cn_ref', cn.refNumber),
                         supabaseClient.from('store_requests').select('*').eq('cn_ref', cn.refNumber)]);
                     const fr = frs || [], sr = (srs || []).filter(x => !['rejected', 'cancelled'].includes(x.status));
-                    const refs = [...fr, ...sr].map(x => x.ref);
+                    const mr = cn.maintenanceRequestRef ? ((await supabaseClient.from('fleet_maintenance_requests').select('*').eq('cn_ref', cn.refNumber)).data || []) : [];
+                    const refs = [...fr, ...sr, ...mr].map(x => x.ref);
                     if (refs.length) {
                         let sigs = [];
                         const q = await supabaseClient.from('document_signatures').select('docRef,pageContext,signerName,signerRole,signedAt,signatureData,usedAt')
@@ -9205,6 +9212,11 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                                     + `<div style="font-size:10px;color:#777;margin-top:3px;">${D(x.signedAt)}${x.usedAt && new Date(x.signedAt) - new Date(x.usedAt) > 3600000 ? `<br><i>Signed after the step (step done ${D(x.usedAt)})</i>` : ''}</div></div>`;
                             }).join('') + '</div>';
                         };
+                        if (mr.length) {
+                            const [{ data: mv }, { data: mh }] = await Promise.all([supabaseClient.from('fleet_vehicles').select('*').in('id', mr.map(r => r.vehicle_id)), supabaseClient.from('fleet_maintenance').select('*').in('request_ref', mr.map(r => r.ref))]);
+                            reqSection += '<h2>VEHICLE MAINTENANCE: SIGNED APPROVALS</h2>' + mr.map(r => { const v = (mv || []).find(x => x.id === r.vehicle_id) || {}, h = (mh || []).find(x => x.request_ref === r.ref);
+                                return `<p style="font-size:12px;margin:8px 0 2px;"><b>${escHtml(r.ref)}</b> · ${escHtml((v.name || '') + (v.plate ? ' (' + v.plate + ')' : ''))} · ${escHtml(this._mKind(r.kind))}: ${escHtml(r.description)} · requested ${N(r.amount)}${h ? ` · done ${new Date(h.done_on).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}, final cost ${N(h.cost)}${h.odometer != null ? ' at ' + Number(h.odometer).toLocaleString() + ' km' : ''}${h.vendor ? ', ' + escHtml(h.vendor) : ''}` : ''}</p>` + boxes(r.ref); }).join('');
+                        }
                         if (fr.length) reqSection += '<h2>VEHICLE REQUEST: SIGNED APPROVALS</h2>' + fr.map(r => `<p style="font-size:12px;margin:8px 0 2px;"><b>${escHtml(r.ref)}</b> · ${escHtml(r.purpose || '')}${r.destination ? ' (' + escHtml(r.destination) + ')' : ''} · ${D(r.depart_at)} to ${D(r.return_at)} · requested ${N(r.amount)}${r.actual_cost != null ? ' · actual ' + N(r.actual_cost) : ''}${r.charge_amount != null ? ' · charged ' + N(r.charge_amount) : ''}${r.security_status === 'cleared' ? ' · security: ' + escHtml(r.security_risk || '') + ' risk, route ' + escHtml(r.security_route || '') : ''}</p>` + boxes(r.ref)).join('');
                         if (fr.length) {
                             // Trip history and odometer log for each vehicle request
@@ -11236,7 +11248,12 @@ ${ppSection}
                 const q = (t, o) => supabaseClient.from(t).select('*').order(o || 'id', { ascending: o === 'id' }).then(r => r.error ? [] : (r.data || []), () => []);
                 const [reqs, vehicles, drivers, maint] = await Promise.all([q('fleet_requests', 'created_at'), q('fleet_vehicles', 'id'), q('fleet_drivers', 'id'),
                     this._fleetOverseer() ? q('fleet_maintenance', 'done_on') : Promise.resolve([])]);
-                this._fleet = { reqs, vehicles, drivers, maint };
+                const mreqs = this._fleetOverseer() ? await q('fleet_maintenance_requests', 'created_at') : [], refs = mreqs.map(m => m.cn_ref).filter(Boolean);
+                const mcns = {}, mpaid = {};
+                if (refs.length) await Promise.all([
+                    supabaseClient.from('concept_notes').select('refNumber,status,currentApprover,poNumber,grrNumber,estimatedCost,actualProcurementCost').in('refNumber', refs).then(r => (r.data || []).forEach(c => { mcns[c.refNumber] = c; }), () => {}),
+                    supabaseClient.from('payments').select('conceptNoteRef,status,amount').in('conceptNoteRef', refs).then(r => (r.data || []).forEach(p => { if (p.status !== 'rejected') (mpaid[p.conceptNoteRef] = mpaid[p.conceptNoteRef] || []).push(p); }), () => {})]);
+                this._fleet = { reqs, vehicles, drivers, maint, mreqs, mcns, mpaid };
                 return this._fleet;
             },
             async renderFleet(content, tab) {
@@ -11249,7 +11266,7 @@ ${ppSection}
                 const { data: gapsData } = over ? await supabaseClient.from('fleet_gaps').select('*').order('found_at', { ascending: false }).then(r => r, () => ({ data: [] })) : { data: [] };
                 const gaps = gapsData || [];
                 const openGaps = gaps.filter(g => ['open', 'explained', 'rejected'].includes(g.status));
-                const tabs = [['requests', '🗓 Requests'], ...(over ? [['vehicles', '🚙 Vehicles'], ['drivers', '🧑‍✈️ Drivers'], ['maintenance', '🔧 Maintenance'], ['costs', '⛽ Running costs'], ['gaps', `⚠ Unaccounted km${openGaps.length ? ' (' + openGaps.length + ')' : ''}`]] : [])];
+                const tabs = [['requests', '🗓 Requests'], ...(over ? [['vehicles', '🚙 Vehicles'], ['drivers', '🧑‍✈️ Drivers'], ['maintenance', '🔧 Maintenance' + (F.mreqs.filter(m => this._mrWaitsForMe(m)).length ? ' (' + F.mreqs.filter(m => this._mrWaitsForMe(m)).length + ')' : '')], ['costs', '⛽ Running costs'], ['gaps', `⚠ Unaccounted km${openGaps.length ? ' (' + openGaps.length + ')' : ''}`]] : [])];
                 let body = '';
                 if (tab === 'requests') {
                     const mine = F.reqs.filter(r => this._frWaitsForMe(r));
@@ -11287,7 +11304,7 @@ ${ppSection}
                                 <div style="font-size:13px;margin-top:8px;">Odometer: <b>${Number(v.odometer || 0).toLocaleString()} km</b></div>
                                 <div style="font-size:12px;color:#555;">${trips.length} trip${trips.length === 1 ? '' : 's'} · ${kmRun.toLocaleString()} km logged</div>
                                 ${d ? `<div style="font-size:12px;margin-top:6px;color:${late ? '#B42318' : soon ? '#8A4B08' : '#555'};font-weight:${late || soon ? 700 : 400};">${late ? '⚠ Overdue: ' : soon ? 'Due soon: ' : ''}Next ${escHtml(d.kind)}: ${d.next_due_on ? new Date(d.next_due_on).toLocaleDateString('en-NG') : ''}${d.next_due_on && d.next_due_km ? ' or ' : ''}${d.next_due_km ? Number(d.next_due_km).toLocaleString() + ' km' + (km !== null ? ` (${km > 0 ? km.toLocaleString() + ' km to go' : 'due now'})` : '') : ''}</div>` : ''}
-                                ${mgr ? `<div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;"><button class="action-btn view" onclick="app.openFleetVehicleForm(${v.id})">Edit</button><button class="action-btn view" onclick="app.openMaintenanceForm(${v.id})">🔧 Log maintenance</button></div>` : ''}</div>`; }).join('')}</div>`;
+                                ${mgr ? `<div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;"><button class="action-btn view" onclick="app.openFleetVehicleForm(${v.id})">Edit</button><button class="action-btn view" onclick="app.openMaintenanceRequest(${v.id})">🔧 Request maintenance</button></div>` : ''}</div>`; }).join('')}</div>`;
                 } else if (tab === 'costs') {
                     body = this._fleetCostsHtml(F);
                 } else if (tab === 'gaps') {
@@ -11311,10 +11328,19 @@ ${ppSection}
                             <td>${mgr ? `<button class="action-btn view" onclick="app.openFleetDriverForm(${d.id})">Edit</button>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="7">No drivers yet.</td></tr>'}
                         </tbody></table></div>`;
                 } else {
-                    body = `${mgr ? `<button class="btn btn-primary btn-gold" style="margin-bottom:14px;" onclick="app.openMaintenanceForm()">➕ Log maintenance</button>` : ''}
+                    const mw = F.mreqs.filter(m => this._mrWaitsForMe(m)), mo = F.mreqs.filter(m => !mw.includes(m) && (['pending', 'approved'].includes(m.status) || (m.status === 'done' && !(F.mpaid[m.cn_ref] || []).some(p => p.status === 'paid')))), mx = F.mreqs.filter(m => ['rejected', 'cancelled'].includes(m.status));
+                    const mrow = m => `<tr><td><a href="#" onclick="app.viewMaintenance('${escHtml(m.ref)}');return false;"><b>${escHtml(m.ref)}</b></a></td><td>${escHtml(vName(m.vehicle_id))}</td><td>${escHtml(this._mKind(m.kind))}: ${escHtml(m.description)}</td><td>${escHtml(m.project_code)}</td>
+                        <td style="text-align:right;">${this._money(m.amount)}</td><td>${escHtml(m.requested_by)}</td><td>${this._mrChip(m)}</td><td><button class="action-btn ${this._mrWaitsForMe(m) ? 'approve' : 'view'}" onclick="app.viewMaintenance('${escHtml(m.ref)}')">${this._mrWaitsForMe(m) ? 'Act' : 'Open'}</button></td></tr>`;
+                    const mtable = l => `<div class="table-container"><table><thead><tr><th>Request</th><th>Vehicle</th><th>Work</th><th>Project</th><th style="text-align:right;">Cost</th><th>By</th><th>Status</th><th></th></tr></thead><tbody>${l.map(mrow).join('')}</tbody></table></div>`;
+                    body = `<p style="font-size:13px;color:#4B5A52;margin:0 0 12px;">Repairs and services are approved and charged to a project first. The mechanic is then paid through the usual purchase order, and the finished work goes into the vehicle's history.</p>
+                        ${mgr ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;"><button class="btn btn-primary btn-gold" onclick="app.openMaintenanceRequest()">🔧 Request maintenance</button><button class="btn btn-secondary" onclick="app.openMaintenanceForm()">Record only, no charge</button></div>` : ''}
+                        ${mw.length ? `<div style="background:#FFF8EA;border:2px solid #E8B93A;border-radius:12px;padding:16px 20px;margin-bottom:22px;"><div style="font-weight:700;color:#8A4B08;margin-bottom:10px;">Waiting for you (${mw.length})</div>${mtable(mw)}</div>` : ''}
+                        ${mo.length ? `<h3 style="margin:0 0 10px;">Open requests</h3>${mtable(mo)}` : ''}
+                        ${mx.length ? `<details style="margin:0 0 16px;"><summary style="cursor:pointer;font-size:13px;">Declined or cancelled (${mx.length})</summary>${mtable(mx)}</details>` : ''}
+                        <h3 style="margin:18px 0 10px;">Vehicle history</h3>
                         <div class="table-container"><table><thead><tr><th>Date</th><th>Vehicle</th><th>Type</th><th>Description</th><th>Odometer</th><th style="text-align:right;">Cost</th><th>Vendor</th><th>Next due</th><th>By</th></tr></thead><tbody>
                         ${F.maint.map(m => `<tr><td>${m.done_on ? new Date(m.done_on).toLocaleDateString('en-NG') : ''}</td><td>${escHtml(vName(m.vehicle_id))}</td><td>${escHtml(m.kind)}</td><td>${escHtml(m.description || '')}</td>
-                            <td>${m.odometer != null ? Number(m.odometer).toLocaleString() : ''}</td><td style="text-align:right;">${m.cost != null ? this._money(m.cost) : ''}</td><td>${escHtml(m.vendor || '')}</td>
+                            <td>${m.odometer != null ? Number(m.odometer).toLocaleString() : ''}</td><td style="text-align:right;">${m.cost != null ? this._money(m.cost) : ''}${m.cn_ref ? `<div style="font-size:11px;"><a href="#" onclick="app.viewConceptNoteDetails('${escHtml(m.cn_ref)}');return false;">${escHtml(m.cn_ref)}</a></div>` : m.no_charge_reason ? `<div style="font-size:11px;color:#6B7280;">${escHtml(m.no_charge_reason)}</div>` : ''}</td><td>${escHtml(m.vendor || '')}</td>
                             <td style="font-size:12px;">${m.next_due_on ? new Date(m.next_due_on).toLocaleDateString('en-NG') : ''}${m.next_due_on && m.next_due_km ? ' / ' : ''}${m.next_due_km ? Number(m.next_due_km).toLocaleString() + ' km' : ''}</td><td style="font-size:12px;">${escHtml(m.recorded_by || '')}</td></tr>`).join('') || '<tr><td colspan="9">Nothing recorded yet.</td></tr>'}
                         </tbody></table></div>`;
                 }
@@ -11473,14 +11499,14 @@ ${ppSection}
             async _signStep(ref, ctx, title, declaration) {
                 const sig = await this._showSignaturePad(title, `I, ${this.currentUser}, ${declaration}`);
                 if (!sig) return false;
-                const kind = ctx.startsWith('vr_') ? 'vehicle_request' : ctx.startsWith('sa_') ? 'salary_advance' : 'store_request';
+                const kind = ctx.startsWith('vr_') ? 'vehicle_request' : ctx.startsWith('mr_') ? 'maintenance_request' : ctx.startsWith('sa_') ? 'salary_advance' : 'store_request';
                 const { error } = await supabaseClient.from('document_signatures').insert([{
                     docRef: ref, docType: kind, relatedRef: ref, signerName: this.currentUser, signerRole: this.getUserRole(),
                     signatureData: sig, signedAt: new Date().toISOString(), pageContext: ctx }]);
                 if (error) { alert('Could not save your signature: ' + error.message); return false; }
                 return true;
             },
-            _stepLabels() { return { vr_request: 'Requested by', vr_proc_review: 'Procurement: reviewed', vr_proc_approve: 'Procurement: checked, vehicle and driver assigned',
+            _stepLabels() { return { mr_request: 'Requested by', mr_bo: 'Budget Owner: approved', mr_ed: 'Executive Director: approved', mr_reject: 'Not approved', mr_done: 'Procurement: work done', vr_request: 'Requested by', vr_proc_review: 'Procurement: reviewed', vr_proc_approve: 'Procurement: checked, vehicle and driver assigned',
                             vr_bo: 'Budget Owner: approved', vr_ed: 'Executive Director: approved', vr_reject: 'Not approved', vr_trip_cost: 'Procurement: actual trip cost', vr_security: 'Security: cleared', vr_security_deny: 'Security: clearance denied',
                             vr_excess_bo: 'Budget Owner: excess cost approved', vr_excess_ed: 'Executive Director: excess cost approved', vr_excess_reject: 'Excess cost not approved',
                             sr_request: 'Requested by', sr_bo: 'Budget Owner: approved', sr_ed: 'Executive Director: approved', sr_proc_review: 'Procurement: reviewed',
@@ -11854,22 +11880,119 @@ ${ppSection}
                     document.getElementById('fdOverlay')?.remove(); await this.renderFleet(this._movedAway() ? this._page(-1) : document.getElementById('mainContent'), 'drivers');
                 } catch (e) { alert('Could not save: ' + (e.message || e)); }
             },
+            // ── Vehicle maintenance: ask → approve → concept note to Procurement → pay the mechanic → work done ──
+            _MKINDS: [['service', 'Service'], ['repair', 'Repair'], ['tyres', 'Tyres'], ['insurance', 'Insurance'], ['licence', 'Vehicle licence / papers'], ['other', 'Other']],
+            _mKind(k) { return (this._MKINDS.find(x => x[0] === k) || [k, k])[1]; },
+            _mSel(id, label, opts, cur) { return `<div style="margin-bottom:10px;"><label for="${id}" style="font-size:13px;font-weight:600;">${label}</label><select id="${id}" style="width:100%;padding:9px;border:1px solid #ccc;border-radius:8px;font-size:13px;">${opts.map(([k, l]) => `<option value="${escHtml(k)}" ${String(k) === String(cur == null ? '' : cur) ? 'selected' : ''}>${escHtml(l)}</option>`).join('')}</select></div>`; },
+            _mVehicles() { return ((this._fleet && this._fleet.vehicles) || []).filter(v => v.status !== 'retired').map(v => [v.id, v.name + (v.plate ? ' (' + v.plate + ')' : '')]); },
+            _mrWaitsForMe(m) {
+                if (m.status === 'pending') return this.getUserRole() === m.approver && m.requested_by !== this.currentUser && m.bo_by !== this.currentUser;
+                return m.status === 'approved' && this.getUserRole() === 'procurement' && this._mrLive(m);
+            },
+            _mrLive(m) { const c = this._fleet && this._fleet.mcns ? this._fleet.mcns[m.cn_ref] : null; return !c || !['rejected', 'cancelled', 'withdrawn'].includes(c.status); },
+            _mrChip(m) {
+                const F = this._fleet || {}, c = (F.mcns || {})[m.cn_ref] || {}, ps = (F.mpaid || {})[m.cn_ref] || [];
+                const pay = ps.some(p => p.status === 'paid') ? 'mechanic paid' : ps.length ? 'payment with Finance' : c.grrNumber ? 'signing off the work' : c.poNumber ? 'purchase order raised' : 'purchase order to raise';
+                const [t, bg, fg] = m.status === 'pending' ? [m.approver === 'ed' ? 'With ED' + (m.bo_by ? ' (pre-signed by BO)' : '') : 'With Budget Owner', '#FFF8EA', '#8A4B08']
+                    : m.status === 'approved' ? (this._mrLive(m) ? ['Approved: ' + pay, '#F3F8F5', '#173D2B'] : ['Concept note stopped', '#FDF1EE', '#B42318'])
+                    : m.status === 'done' ? ['Work done: ' + pay, '#E3F0E8', '#173D2B'] : m.status === 'rejected' ? ['Not approved', '#FDF1EE', '#B42318'] : ['Cancelled', '#EFF4F1', '#6B7280'];
+                return `<span style="display:inline-block;background:${bg};color:${fg};padding:3px 10px;border-radius:999px;font-size:11px;font-weight:700;">${t}</span>`;
+            },
+            async openMaintenanceRequest(vehicleId) {
+                if (!this._fleet || !this._fleet.vehicles) await this._loadFleet();
+                const two = x => `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 10px;">${x}</div>`;
+                const inner = `<p style="font-size:13px;color:#555;margin:0 0 12px;">${this.getUserRole() === 'budgetOwner' ? 'The ED approves this, because you are the one asking.' : 'The Budget Owner approves it; above her limit the ED approves too.'} The money is then held on the project and Procurement raises the purchase order for the mechanic.</p>
+                    ${two(this._mSel('mrVeh', 'Vehicle *', this._mVehicles(), vehicleId) + this._mSel('mrKind', 'Type *', this._MKINDS))}
+                    ${this._fIn('mrDesc', 'What needs to be done? *', '')}
+                    ${this._mSel('mrProj', 'Project to charge *', [['', 'Choose…'], ...(this.data.projects || []).map(p => [p.code, p.code + ' · ' + (p.name || '')])])}
+                    ${two(this._fIn('mrAmt', 'Cost (₦) *', '', 'number', 'min="0" step="any"') + this._fIn('mrVendor', 'Mechanic / vendor', '') + this._fIn('mrBy', 'Needed by', '', 'date'))}
+                    <label style="display:flex;gap:8px;align-items:center;font-size:13px;min-height:44px;"><input type="checkbox" id="mrOff"> Take the vehicle off the road now, so it cannot be assigned to a trip</label>`;
+                this._fleetModal('mrOverlay', '🔧 Request maintenance', inner, 'app._submitMaintenance()', 'Send for approval');
+            },
+            async _submitMaintenance() {
+                const p = { vehicle_id: this._fVal('mrVeh'), kind: this._fVal('mrKind'), description: this._fVal('mrDesc'), project: this._fVal('mrProj'), amount: this._fVal('mrAmt'),
+                    vendor: this._fVal('mrVendor'), needed_by: this._fVal('mrBy'), off_road: !!document.getElementById('mrOff').checked };
+                if (!p.vehicle_id || !p.description || !p.project || !(Number(p.amount) > 0)) { alert('Fill in the vehicle, the work, the project and the cost.'); return; }
+                if (!await this._signStep('pending:mr', 'mr_request', 'Requester Signature', `request vehicle maintenance: ${p.description} (${p.project}), costing ${this._money(p.amount)}.`)) return;
+                try {
+                    const { data, error } = await supabaseClient.rpc('request_maintenance', { p }); if (error) throw error;
+                    await this._logAudit('fleet_maintenance_requests', data, 'maintenance_requested', `${p.project} ${this._money(p.amount)}`);
+                    document.getElementById('mrOverlay')?.remove(); alert(`${data} was sent for approval.`); await this._mrRefresh();
+                } catch (e) { alert('Could not send the request: ' + (e.message || e)); }
+            },
+            async _mrRefresh() { await this.renderFleet(this._movedAway() ? this._page(-1) : document.getElementById('mainContent'), 'maintenance'); },
+            async viewMaintenance(ref) {
+                await this._loadFleet();
+                const F = this._fleet, m = F.mreqs.find(x => x.ref === ref); if (!m) { alert('Request not found.'); return; }
+                const v = F.vehicles.find(x => x.id === m.vehicle_id) || {}, role = this.getUserRole(), me = this.currentUser, act = this._mrWaitsForMe(m), c = F.mcns[m.cn_ref];
+                const last = F.maint.filter(x => x.vehicle_id === m.vehicle_id).slice(0, 3), T = d => d ? new Date(d).toLocaleDateString('en-NG', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+                const row = (k, val) => val ? `<div style="display:flex;justify-content:space-between;gap:14px;padding:8px 0;border-bottom:1px solid #E3EAE5;font-size:13px;"><span style="color:#4B5A52;">${k}</span><span style="text-align:right;font-weight:600;">${val}</span></div>` : '';
+                const canCancel = (m.status === 'pending' || (m.status === 'approved' && !(c && c.poNumber) && !(F.mpaid[m.cn_ref] || []).length && this._mrLive(m))) && (m.requested_by === me || role === 'budgetOwner');
+                const lim = Number(((this.data.projects || []).find(p => p.code === m.project_code) || {}).budgetLimit_bo || 1000000), pre = role === 'budgetOwner' && Number(m.amount) > lim;
+                let body = row('Status', this._mrChip(m)) + row('Vehicle', escHtml((v.name || '') + (v.plate ? ' (' + v.plate + ')' : '')) + (v.odometer ? `<div style="font-weight:400;font-size:12px;">${Number(v.odometer).toLocaleString()} km</div>` : '')) + row('Work', escHtml(this._mKind(m.kind) + ': ' + m.description))
+                    + row('Project charged', escHtml(m.project_code)) + row('Cost', this._money(m.amount) + (m.actual_cost != null ? ` · final ${this._money(m.actual_cost)}` : '')) + row('Mechanic / vendor', escHtml(m.vendor || '')) + row('Needed by', T(m.needed_by))
+                    + row('Asked by', escHtml(m.requested_by) + ', ' + T(m.created_at)) + row('Budget Owner signed', m.bo_by ? escHtml(m.bo_by) + ', ' + T(m.bo_at) : '') + row(m.status === 'rejected' ? 'Declined by' : 'Approved by', m.decided_by ? escHtml(m.decided_by) + ', ' + T(m.decided_at) : '')
+                    + row('Note', escHtml(m.decision_note || '')) + row('Concept note', m.cn_ref ? `<a href="#" onclick="document.getElementById('mrView').remove();app.viewConceptNoteDetails('${escHtml(m.cn_ref)}');return false;">${escHtml(m.cn_ref)}</a>` : '') + row('Work done', m.done_by ? escHtml(m.done_by) + ', ' + T(m.done_at) : '');
+                if (last.length) body += `<div style="font-size:12px;color:#4B5A52;margin-top:12px;"><b>Last work on this vehicle:</b> ${last.map(x => `${T(x.done_on)} ${escHtml(x.description || this._mKind(x.kind))}${x.cost ? ' (' + this._money(x.cost) + ')' : ''}`).join(' · ')}</div>`;
+                let btn = '';
+                if (act && m.status === 'pending') btn = `<button class="btn btn-secondary" style="color:#B42318;" onclick="app.decideMaintenance('${ref}','reject')">Decline</button><button class="btn btn-primary" onclick="app.decideMaintenance('${ref}','approve')">${pre ? 'Pre-sign and send to the ED' : '✓ Approve'}</button>`;
+                else if (act) btn = `<button class="btn btn-secondary" onclick="document.getElementById('mrView').remove();app.viewConceptNoteDetails('${escHtml(m.cn_ref)}')">Open the concept note</button><button class="btn btn-primary" onclick="app.openMaintenanceDone('${ref}')">Work done</button>`;
+                document.getElementById('mrView')?.remove();
+                const ov = document.createElement('div'); ov.id = 'mrView'; ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9990;overflow-y:auto;padding:12px;';
+                ov.innerHTML = `<div style="background:#fff;max-width:620px;margin:30px auto;border-radius:14px;padding:22px;"><h3 style="margin:0 0 10px;">🔧 ${escHtml(m.ref)}</h3>${body}
+                    <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:18px;"><button class="btn btn-secondary" onclick="document.getElementById('mrView').remove()">Close</button>
+                    ${canCancel ? `<button class="btn btn-secondary" onclick="app.decideMaintenance('${ref}','cancel')">Cancel request</button>` : ''}${btn}</div></div>`;
+                document.body.appendChild(ov);
+            },
+            async decideMaintenance(ref, decision) {
+                const m = this._fleet.mreqs.find(x => x.ref === ref); let note = '';
+                if (decision === 'cancel') { if (!(await uiConfirm(`Cancel ${ref}?${m.cn_ref ? ' The money held on the project is released.' : ''}`))) return; }
+                else {
+                    if (decision === 'reject') { note = await uiPrompt('Why are you declining this?', ''); if (note === null) return; if (!note.trim()) { alert('Give a reason.'); return; } }
+                    const ctx = decision === 'reject' ? 'mr_reject' : this.getUserRole() === 'ed' ? 'mr_ed' : 'mr_bo';
+                    if (!await this._signStep(ref, ctx, 'Approval Signature', decision === 'reject' ? `decline vehicle maintenance ${ref}: ${note}` : `approve vehicle maintenance ${ref} (${m.description}), ${this._money(m.amount)} charged to ${m.project_code}.`)) return;
+                }
+                try {
+                    const { data, error } = await supabaseClient.rpc('decide_maintenance', { p_ref: ref, p_decision: decision, p_note: note }); if (error) throw error;
+                    await this._logAudit('fleet_maintenance_requests', ref, 'maintenance_' + data, note);
+                    document.getElementById('mrView')?.remove();
+                    alert({ approved: `${ref} is approved. The money is held on ${m.project_code} and Procurement can raise the purchase order.`, sent_to_ed: `${ref} is pre-signed and has gone to the ED.`, rejected: `${ref} was declined.`, cancelled: `${ref} was cancelled.` }[data] || 'Done');
+                    await this._mrRefresh();
+                } catch (e) { alert('Could not save: ' + (e.message || e)); }
+            },
+            openMaintenanceDone(ref) {
+                const m = this._fleet.mreqs.find(x => x.ref === ref), c = this._fleet.mcns[m.cn_ref] || {}, today = new Date().toISOString().slice(0, 10);
+                const inner = `<p style="font-size:13px;color:#555;margin:0 0 12px;">This adds the work to the vehicle's history. It does not pay the mechanic: the purchase order on ${escHtml(m.cn_ref)} does.${c.poNumber ? '' : ' <b>That purchase order has not been raised yet.</b>'}</p>
+                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 10px;">${this._fIn('mdDate', 'Date done *', today, 'date', `max="${today}"`)}${this._fIn('mdCost', 'Final cost (₦) *', Number(c.actualProcurementCost) || m.amount, 'number', 'min="0" step="any"')}
+                    ${this._fIn('mdOdo', 'Odometer (km)', '', 'number', 'min="0"')}${this._fIn('mdVendor', 'Mechanic / vendor', m.vendor || '')}${this._fIn('mdNextOn', 'Next due on', '', 'date')}${this._fIn('mdNextKm', 'Next due at (km)', '', 'number', 'min="0"')}</div>
+                    ${this._fIn('mdDesc', 'What was done', m.description)}<label style="display:flex;gap:8px;align-items:center;font-size:13px;min-height:44px;"><input type="checkbox" id="mdBack" checked> The vehicle can be used again</label>`;
+                this._fleetModal('mdOverlay', '🔧 Work done: ' + escHtml(ref), inner, `app._saveMaintenanceDone('${ref}')`, 'Save');
+            },
+            async _saveMaintenanceDone(ref) {
+                const p = { done_on: this._fVal('mdDate'), cost: this._fVal('mdCost'), odometer: this._fVal('mdOdo'), vendor: this._fVal('mdVendor'), next_due_on: this._fVal('mdNextOn'), next_due_km: this._fVal('mdNextKm'), description: this._fVal('mdDesc'), back_on_road: !!document.getElementById('mdBack').checked };
+                if (!p.done_on || !(Number(p.cost) > 0)) { alert('Enter the date and the final cost.'); return; }
+                if (!await this._signStep(ref, 'mr_done', 'Work Done Signature', `confirm the maintenance on ${ref} was done and cost ${this._money(p.cost)}.`)) return;
+                try {
+                    const { error } = await supabaseClient.rpc('finish_maintenance', { p_ref: ref, p }); if (error) throw error;
+                    await this._logAudit('fleet_maintenance_requests', ref, 'maintenance_done', this._money(p.cost));
+                    ['mdOverlay', 'mrView'].forEach(x => document.getElementById(x)?.remove()); await this._mrRefresh();
+                } catch (e) { alert('Could not save: ' + (e.message || e)); }
+            },
             openMaintenanceForm(vehicleId) {
-                const vs = (this._fleet && this._fleet.vehicles) || [];
-                const inner = `<div style="margin-bottom:10px;"><label style="font-size:13px;font-weight:600;">Vehicle *</label><select id="fmVeh" style="width:100%;padding:9px;border:1px solid #ccc;border-radius:8px;font-size:13px;">${vs.map(v => `<option value="${v.id}" ${v.id === vehicleId ? 'selected' : ''}>${escHtml(v.name)}${v.plate ? ' (' + escHtml(v.plate) + ')' : ''}</option>`).join('')}</select></div>
-                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
-                    <div style="margin-bottom:10px;"><label style="font-size:13px;font-weight:600;">Type *</label><select id="fmKind" style="width:100%;padding:9px;border:1px solid #ccc;border-radius:8px;font-size:13px;">${[['service', 'Service'], ['repair', 'Repair'], ['tyres', 'Tyres'], ['insurance', 'Insurance'], ['licence', 'Vehicle licence / papers'], ['other', 'Other']].map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}</select></div>
-                    ${this._fIn('fmDate', 'Date', new Date().toISOString().slice(0, 10), 'date')}${this._fIn('fmOdo', 'Odometer (km)', '', 'number', 'min="0"')}${this._fIn('fmCost', 'Cost (₦)', '', 'number', 'min="0" step="any"')}</div>
-                    ${this._fIn('fmDesc', 'What was done', '')}${this._fIn('fmVendor', 'Mechanic / vendor', '')}
-                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">${this._fIn('fmNextOn', 'Next due on', '', 'date')}${this._fIn('fmNextKm', 'Next due at (km)', '', 'number', 'min="0"')}</div>
-                    <div style="margin-bottom:10px;"><label style="font-size:13px;font-weight:600;">Vehicle status after this</label><select id="fmStatus" style="width:100%;padding:9px;border:1px solid #ccc;border-radius:8px;font-size:13px;"><option value="">No change</option><option value="available">Available</option><option value="maintenance">In maintenance (cannot be assigned)</option></select></div>`;
-                this._fleetModal('fmOverlay', '🔧 Log maintenance', inner, 'app._saveMaintenance()');
+                const inner = `<p style="font-size:13px;color:#555;margin:0 0 12px;">Use this only for free work, or for work already paid on a concept note. It charges nothing. For anything still to be paid, use <b>Request maintenance</b>.</p>
+                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 10px;">${this._mSel('fmVeh', 'Vehicle *', this._mVehicles(), vehicleId)}${this._mSel('fmKind', 'Type *', this._MKINDS)}
+                    ${this._fIn('fmDate', 'Date', new Date().toISOString().slice(0, 10), 'date')}${this._fIn('fmOdo', 'Odometer (km)', '', 'number', 'min="0"')}
+                    ${this._fIn('fmCn', 'Concept note it was paid on', '')}${this._fIn('fmCost', 'Cost paid (₦)', '', 'number', 'min="0" step="any"')}</div>
+                    ${this._fIn('fmWhy', 'If nothing was charged, why? (for example, warranty)', '')}${this._fIn('fmDesc', 'What was done', '')}${this._fIn('fmVendor', 'Mechanic / vendor', '')}
+                    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:0 10px;">${this._fIn('fmNextOn', 'Next due on', '', 'date')}${this._fIn('fmNextKm', 'Next due at (km)', '', 'number', 'min="0"')}</div>
+                    ${this._mSel('fmStatus', 'Vehicle status after this', [['', 'No change'], ['available', 'Available'], ['maintenance', 'In maintenance (cannot be assigned)']])}`;
+                this._fleetModal('fmOverlay', '🔧 Record only, no charge', inner, 'app._saveMaintenance()');
             },
             async _saveMaintenance() {
-                const p = { vehicle_id: this._fVal('fmVeh'), kind: this._fVal('fmKind'), done_on: this._fVal('fmDate'), odometer: this._fVal('fmOdo'), cost: this._fVal('fmCost'),
+                const p = { vehicle_id: this._fVal('fmVeh'), kind: this._fVal('fmKind'), done_on: this._fVal('fmDate'), odometer: this._fVal('fmOdo'), cost: this._fVal('fmCost'), cn_ref: this._fVal('fmCn').toUpperCase(), reason: this._fVal('fmWhy'),
                     description: this._fVal('fmDesc'), vendor: this._fVal('fmVendor'), next_due_on: this._fVal('fmNextOn'), next_due_km: this._fVal('fmNextKm'), set_status: this._fVal('fmStatus') };
                 try { const { error } = await supabaseClient.rpc('add_maintenance', { p }); if (error) throw error;
-                    document.getElementById('fmOverlay')?.remove(); await this.renderFleet(this._movedAway() ? this._page(-1) : document.getElementById('mainContent'), 'maintenance');
+                    document.getElementById('fmOverlay')?.remove(); await this._mrRefresh();
                 } catch (e) { alert('Could not save: ' + (e.message || e)); }
             },
             // Box on My Approvals
@@ -11882,11 +12005,13 @@ ${ppSection}
                     const { data: gd } = ['procurement', 'budgetOwner', 'ed'].includes(role) ? await supabaseClient.from('fleet_gaps').select('id,status,approver,km').in('status', ['open', 'explained', 'rejected']).then(r => r, () => ({ data: [] })) : { data: [] };
                     const gapsMine = (gd || []).filter(g => (role === 'procurement' && ['open', 'rejected'].includes(g.status)) || (g.status === 'explained' && g.approver === role));
                     if (gapsMine.length) list.push(...gapsMine.map(g => ({ ref: 'Unaccounted km', requested_by: '—', project_code: '', purpose: Number(g.km).toLocaleString() + ' km driven without a request', depart_at: null, amount: 0, status: 'gap', _gap: true })));
+                    if (['budgetOwner', 'ed'].includes(role)) { const { data: md } = await supabaseClient.from('fleet_maintenance_requests').select('*').eq('status', 'pending').then(r => r, () => ({ data: [] }));
+                        list.push(...(md || []).filter(m => this._mrWaitsForMe(m)).map(m => ({ ref: m.ref, requested_by: m.requested_by, project_code: m.project_code, purpose: '🔧 ' + m.description, depart_at: null, amount: m.amount, status: 'pending', _mr: m }))); }
                     el.innerHTML = !list.length ? '' : `<div style="background:#F3F8F5;border:2px solid #C9DDD0;border-radius:12px;padding:16px 20px;margin-bottom:24px;">
                         <div style="font-weight:700;color:#173D2B;margin-bottom:8px;">🚗 Vehicle requests waiting for you (${list.length})</div>
                         ${list.map(r => `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 0;border-top:1px solid #C9DDD0;font-size:13px;">
-                            <div><b>${escHtml(r.ref)}</b> · ${escHtml(r.requested_by)} · ${escHtml(r.project_code)} · ${escHtml(r.purpose)} · ${this._dt(r.depart_at)} · ${this._money(r.amount)}</div>
-                            <div style="display:flex;gap:8px;align-items:center;">${r._gap ? '<span style="font-size:11px;font-weight:700;color:#8A4B08;">⚠ Account for it</span>' : this._frChip(r.status, r)}<button class="action-btn approve" onclick="${r._gap ? "app._fleetTab='gaps';app.showView('fleet')" : `app.viewFleetRequest('${escHtml(r.ref)}')`}">Open</button></div></div>`).join('')}</div>`;
+                            <div><b>${escHtml(r.ref)}</b> · ${escHtml(r.requested_by)} · ${escHtml(r.project_code)} · ${escHtml(r.purpose)}${r.depart_at ? ' · ' + this._dt(r.depart_at) : ''} · ${this._money(r.amount)}</div>
+                            <div style="display:flex;gap:8px;align-items:center;">${r._gap ? '<span style="font-size:11px;font-weight:700;color:#8A4B08;">⚠ Account for it</span>' : r._mr ? this._mrChip(r._mr) : this._frChip(r.status, r)}<button class="action-btn approve" onclick="${r._mr ? `app.viewMaintenance('${escHtml(r.ref)}')` : r._gap ? "app._fleetTab='gaps';app.showView('fleet')" : `app.viewFleetRequest('${escHtml(r.ref)}')`}">Open</button></div></div>`).join('')}</div>`;
                 }, 0);
                 return '<div id="fleetWaitingBox"></div>';
             },
