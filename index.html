@@ -9125,6 +9125,39 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     ${approved && Math.abs(approved - total) > 0.5 ? `<tr><td colspan="${5 + hasCat + hasCode}" style="text-align:right;color:#555;">Approved amount on the concept note</td><td style="text-align:right;font-weight:600;">${money(approved)}</td></tr>` : ''}
                     </tbody></table>`;
             },
+            // The signed PO and GRR documents of a note, kept inside its dossier. Each opens from a link and needs no FMS sign-in or internet.
+            async _dossierPoGrr(cn, rounds, snaps) {
+                const sets = [], take = async (c, own, label) => {
+                    const out = [];
+                    try { if (c.poNumber) await this._previewPODraft(cn.refNumber, { out, cn: c, own }); } catch (e) { console.warn('PO in dossier', e); }
+                    try { if (c.grrNumber) await this._previewGRRDraft(cn.refNumber, { out, cn: c, own }); } catch (e) { console.warn('GRR in dossier', e); }
+                    sets.push({ label, docs: out });
+                };
+                await take(cn, null, '');
+                const vj = x => { let v = x; for (let i = 0; i < 2 && typeof v === 'string'; i++) { try { v = JSON.parse(v); } catch (e) { v = []; } } return JSON.stringify(Array.isArray(v) ? v : []); };
+                const clean = { ...cn }; Object.keys(clean).forEach(k => { if (/^(vendor|grr|po[A-Z]|deliver|received|grrDelivery|procurementC|procurementI|procurementR|delivery|actual)/.test(k)) clean[k] = null; });
+                for (const r of rounds) await take({ ...clean, ...(snaps[r.round_no] || {}), vendorsJson: vj((snaps[r.round_no] || {}).vendorsJson), refNumber: cn.refNumber, poNumber: r.po_number, grrNumber: r.grr_number },
+                    s => [r.po_number, r.grr_number].some(b => b && (s.docRef === b || String(s.docRef).startsWith(b + '-V'))), r.round_no);
+                let n = 0; sets.forEach(x => x.docs.forEach(d => { d.id = 'doc-' + d.kind.toLowerCase() + '-' + (++n); }));
+                return sets;
+            },
+            _dossierDocLinks(docs, kind, file) {
+                const mine = (docs || []).filter(d => d.kind === kind), many = mine.length > 1;
+                const a = mine.map(d => `<a class="doclink" href="#${d.id}">📄 View ${kind === 'PO' ? 'purchase order' : 'GRR'} ${escHtml(d.no)}${many && d.vendor ? ' · ' + escHtml(d.vendor) : ''}</a>`);
+                if (file && file.url) a.push(`<a class="doclink" href="${escHtml(file.url)}" target="_blank" rel="noopener">📎 Uploaded ${kind} ${escHtml(file.name || '')}</a>`);
+                return a.length ? `<div class="doclinks">${a.join('')}</div>` : '';
+            },
+            // Each document sits in a full-screen panel that its link opens
+            async _dossierDocPanels(sets, cn, part) {
+                let html = '', count = 0, failed = 0;
+                const logo = new URL('RAHAMA Empowerment Logo Design (3).png', window.location.href).href;
+                for (const d of sets.flatMap(x => x.docs)) {
+                    const sd = await this._signDocsIn(part ? this._hideOtherProjects(d.html, cn, part) : d.html, this.DOSSIER_LINK_DAYS); count += sd.count; failed += sd.failed;
+                    const doc = sd.html.split('src="RAHAMA Empowerment Logo Design (3).png"').join('src="' + logo + '"');
+                    html += `<div class="docpanel" id="${d.id}"><div class="docbar"><b>${d.kind} ${escHtml(d.no)}</b><a href="#po-grr">✕ Back to the dossier</a></div><iframe title="${d.kind} ${escHtml(d.no)}" srcdoc="${doc.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"></iframe></div>`;
+                }
+                return { html, count, failed };
+            },
             async downloadConceptNoteFile(refNumber, planMode, part) {
                 const { data: cnArr } = await supabaseClient.from('concept_notes').select('*').eq('refNumber', refNumber);
                 const cn = cnArr && cnArr[0];
@@ -9174,6 +9207,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                         (snaps || []).forEach(x => { roundSnap[x.round_no] = x.snapshot || {}; });
                     } catch (e) {}
                 }
+                const docSets = cn.requiresProcurement === 'yes' ? await this._dossierPoGrr(cn, poRounds, roundSnap) : [], docsNow = (docSets[0] || {}).docs;
                 const allDocSigs = Array.from(sigMap.values()).sort((a,b) => new Date(a.signedAt)-new Date(b.signedAt));
                 const docSigs = allDocSigs.filter(s => !this._isOldRoundRef(cn, s.docRef));
                 const sigLabel = { procurement_po: 'Procurement signs PO', staff_po: 'Staff signs PO', budget_owner_po: 'Budget Owner / ED authorises PO', finance_sign: 'Finance confirms',
@@ -9298,6 +9332,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     const vendorTable = Array.isArray(vl) && vl.length ? '<table><thead><tr><th>Vendor</th><th>Phone</th><th>Unit price</th><th>Qty</th><th>Total</th></tr></thead><tbody>'
                         + vl.map(v => '<tr><td>' + escHtml(v.name || '—') + '</td><td>' + escHtml(v.phone || '—') + '</td><td>' + money(v.amount) + '</td><td>' + (v.qty || 1) + '</td><td>' + money(Number(v.amount || 0) * Number(v.qty || 1)) + '</td></tr>').join('') + '</tbody></table>' : '';
                     return '<h3 style="font-size:13px;margin:18px 0 4px;color:#173D2B;">Round ' + r.round_no + ': ' + escHtml(r.po_number || '') + (r.grr_number ? ' · ' + escHtml(r.grr_number) : '') + '</h3>'
+                        + ['PO', 'GRR'].map(k => this._dossierDocLinks((docSets.find(x => x.label === r.round_no) || {}).docs, k, k === 'PO' ? { url: sn.poFileUrl, name: sn.poFileName } : { url: sn.grrFileUrl, name: sn.grrFileName })).join('')
                         + '<div style="font-size:12px;color:#555;">Vendor(s): ' + escHtml(r.vendors || '—') + ' · PO total ' + money(r.po_total) + ' · vendor paid ' + money(r.vendor_paid) + ' · closed ' + fmtD(r.archived_at) + (r.archived_by ? ' by ' + escHtml(r.archived_by) : '') + '</div>'
                         + '<div style="font-size:12px;color:#555;">PO raised ' + (sn.poGeneratedAt ? fmtD(sn.poGeneratedAt) : '—') + ' · goods received ' + (sn.procurementComplete ? fmtD(sn.procurementComplete) : (sn.grrGeneratedAt ? fmtD(sn.grrGeneratedAt) : '—'))
                             + (sn.actualProcurementCost != null ? ' · actual cost ' + money(sn.actualProcurementCost) : '') + (sn.vendorInvoiceNo ? ' · invoice ' + escHtml(sn.vendorInvoiceNo) : '') + (sn.vendorItemsSupplied ? ' · items: ' + escHtml(sn.vendorItemsSupplied) : '') + '</div>'
@@ -9454,7 +9489,8 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                 const procSection = cn.requiresProcurement === 'yes' ? `
                 ${qaSection}
                 ${committeeSection}
-                <h2 style="font-size:14px;border-bottom:2px solid #173D2B;padding-bottom:6px;margin-top:32px;color:#173D2B;">PURCHASE ORDER</h2>
+                <h2 style="font-size:14px;border-bottom:2px solid #173D2B;padding-bottom:6px;margin-top:32px;color:#173D2B;" id="po-grr">PURCHASE ORDER</h2>
+                ${this._dossierDocLinks(docsNow, 'PO', { url: cn.poFileUrl, name: cn.poFileName })}
                 <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:12px;">
                     <div><div class="lbl">PO Number</div><div class="val">${cn.poNumber||'PENDING'}</div></div>
                     <div><div class="lbl">Estimated Budget</div><div class="val">${money(cn.estimatedCost)}</div></div>
@@ -9480,6 +9516,7 @@ historyPayments = [...(processedPay || []), ...(reviewedPaid || []), ...(approve
                     ${(() => { const g = poSigs.filter(s => s.pageContext === 'procurement_po').pop(); return g ? sigBlock('Raised by (Procurement)', g) : ''; })()}
                 </div>
                 <h2 style="font-size:14px;border-bottom:2px solid #173D2B;padding-bottom:6px;margin-top:8px;color:#173D2B;">GRR — Goods/Services Receiving Report</h2>
+                ${this._dossierDocLinks(docsNow, 'GRR', { url: cn.grrFileUrl, name: cn.grrFileName })}
                 <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-bottom:12px;">
                     <div><div class="lbl">GRR Number</div><div class="val">${cn.grrNumber||'PENDING'}</div></div>
                     <div><div class="lbl">Items Supplied</div><div class="val">${escHtml(cn.vendorItemsSupplied||'—')}</div></div>
@@ -9582,7 +9619,9 @@ table.rec{margin-top:10px;table-layout:fixed;page-break-inside:avoid;}
 table.rec th{font-size:12px;}
 table.rec td{background:#fff !important;font-size:12px;word-wrap:break-word;}
 table.rec td.k{width:17%;color:#555;font-size:11px;font-weight:700;background:#F6F9F7 !important;}
-@media print{body{margin:16px;} @page{size:A4 landscape;margin:10mm;} table{font-size:9px;page-break-inside:auto;} th,td{padding:4px 6px;} tr{page-break-inside:avoid;}}
+.doclinks{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 14px;}a.doclink{display:inline-block;background:#173D2B;color:#fff;text-decoration:none;padding:8px 14px;border-radius:8px;font-size:12px;font-weight:700;}
+.docpanel{display:none;}.docpanel:target{display:flex;flex-direction:column;position:fixed;inset:0;z-index:50;background:#fff;}.docbar{display:flex;justify-content:space-between;align-items:center;gap:12px;background:#173D2B;color:#fff;padding:10px 16px;font-size:13px;}.docbar a{color:#fff;font-weight:700;white-space:nowrap;}.docpanel iframe{flex:1;width:100%;border:0;}
+@media print{.docpanel,.doclinks{display:none !important;}body{margin:16px;} @page{size:A4 landscape;margin:10mm;} table{font-size:9px;page-break-inside:auto;} th,td{padding:4px 6px;} tr{page-break-inside:avoid;}}
 </style></head><body>
 <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:3px solid #173D2B;padding-bottom:14px;margin-bottom:20px;">
   <div style="display:flex;align-items:center;gap:16px;">
@@ -9651,8 +9690,9 @@ ${ppSection}
 </body></html>`;
 
                 const _sd = await this._signDocsIn(part ? this._hideOtherProjects(htmlContent, cn, part) : htmlContent, this.DOSSIER_LINK_DAYS);
+                const _pn = await this._dossierDocPanels(docSets, cn, part); _sd.count += _pn.count; _sd.failed += _pn.failed;
                 if (_sd.failed) alert(_sd.failed + ' attachment link(s) in this dossier could not be prepared and may not open. Sign in again and download it once more.');
-                const blob = new Blob([_sd.html.replace('</body>', this._dossierLinkNote(_sd.count) + '</body>')], { type: 'text/html' });
+                const blob = new Blob([_sd.html.replace('</body>', () => this._dossierLinkNote(_sd.count) + _pn.html + '</body>')], { type: 'text/html' });
                 const url = window.URL.createObjectURL(blob);
                 const link = document.createElement('a');
                 link.href = url; link.download = `${cn.refNumber}_${part ? part.replace(/[^A-Za-z0-9]/g, '') + '_Share' : 'Full'}_Dossier.html`;
@@ -13818,16 +13858,19 @@ ${ppSection}
             // ══════════════════════════════════════════════════════════════
             // PO PREVIEW  (called from procurement upload screen + BO approval)
             // ══════════════════════════════════════════════════════════════
-            async _previewPODraft(refNumber) {
+            async _previewPODraft(refNumber, opt) {
+                // opt.out: collect the documents (for the dossier) instead of opening windows; opt.cn and opt.own: an earlier PO on the same note
+                const mine = s => opt && opt.own ? opt.own(s) : !this._isOldRoundRef(cn, s.docRef);
                 // Always fetch fresh CN so poNumber, vendorsJson etc. are current
                 const { data: freshCN } = await supabaseClient
                     .from('concept_notes').select('*').eq('refNumber', refNumber).single();
-                const cn = freshCN || this.data.conceptNotes.find(c => c.refNumber === refNumber);
+                const cn = (opt && opt.cn) || freshCN || this.data.conceptNotes.find(c => c.refNumber === refNumber);
                 if (!cn) { alert('Concept note not found.'); return; }
 
                 let vendors = [];
                 try { if (cn.vendorsJson) vendors = JSON.parse(cn.vendorsJson); } catch(e) {}
 
+                if (vendors.length === 0 && opt && opt.out) return;
                 if (vendors.length === 0) {
                     alert('No vendor details found. Procurement must complete the procurement form before a PO can be generated.');
                     return;
@@ -13854,7 +13897,7 @@ ${ppSection}
                     .eq('relatedRef', refNumber);
                 const _sigMap = new Map();
                 [...(sigsByDocRef||[]), ...(sigsByRelated||[])].forEach(s => _sigMap.set(s.id, s));
-                const allSigs = Array.from(_sigMap.values()).filter(s => !this._isOldRoundRef(cn, s.docRef));
+                const allSigs = Array.from(_sigMap.values()).filter(mine);
 
                 // ── BO sig may live on the CN row if captured during approval ──
                 const boSigFromCN = cn.budgetOwnerSignatureData && !this._poRoundsOf(cn.refNumber).length
@@ -14017,6 +14060,7 @@ ${vendors.length > 1 ? `
 </div>
 </body></html>`;
 
+                    if (opt && opt.out) { opt.out.push({ kind: 'PO', no: vendorPoNum, vendor: v.name, html }); continue; }
                     const w = window.open('', '_blank', 'width=900,height=800');
                     if (w) { w.document.write(html); w.document.close(); this._signDocsInWindow(w); }
 
@@ -14030,11 +14074,13 @@ ${vendors.length > 1 ? `
             // ══════════════════════════════════════════════════════════════
             // GRR PREVIEW
             // ══════════════════════════════════════════════════════════════
-            async _previewGRRDraft(refNumber) {
+            async _previewGRRDraft(refNumber, opt) {
+                // opt.out: collect the documents (for the dossier) instead of opening windows; opt.cn and opt.own: an earlier PO on the same note
+                const mine = s => opt && opt.own ? opt.own(s) : !this._isOldRoundRef(cn, s.docRef);
                 // Always fetch fresh CN so we have the latest grrNumber, vendor fields, etc.
                 const { data: freshCN } = await supabaseClient
                     .from('concept_notes').select('*').eq('refNumber', refNumber).single();
-                const cn = freshCN || this.data.conceptNotes.find(c => c.refNumber === refNumber);
+                const cn = (opt && opt.cn) || freshCN || this.data.conceptNotes.find(c => c.refNumber === refNumber);
                 if (!cn) { alert('Concept note not found.'); return; }
 
                 // Use the same key formula that on-device and remote signing use when saving:
@@ -14057,14 +14103,14 @@ ${vendors.length > 1 ? `
                 const allSigs = [...(sigsByDoc || []), ...(sigsByRef || [])].filter(s => {
                     if (seen.has(s.id)) return false;
                     seen.add(s.id);
-                    return !this._isOldRoundRef(cn, s.docRef);
+                    return mine(s);
                 });
 
                 // Online purchases are recorded once, on the PO; the GRR vendor box uses the same record.
                 try {
                     const { data: onlineSigs } = await supabaseClient.from('document_signatures').select('*')
                         .eq('relatedRef', refNumber).eq('pageContext', 'vendor_po_online');
-                    (onlineSigs || []).forEach(s => { if (!seen.has(s.id) && !this._isOldRoundRef(cn, s.docRef)) { seen.add(s.id); allSigs.push(s); } });
+                    (onlineSigs || []).forEach(s => { if (!seen.has(s.id) && mine(s)) { seen.add(s.id); allSigs.push(s); } });
                 } catch(e) {}
                 const _grrLinks = (await this._loadGrrLinks(refNumber)) || [];
                 const _vst = vendors.length > 1 ? this._vendorGrrStatus(cn, allSigs) : null;
@@ -14206,6 +14252,7 @@ ${this._dcPrint(cn, _gv2 && _gv2.name)}
   ${allSigs.length > 0 ? ' · <strong style="color:#173D2B;">✓ Digitally signed</strong>' : ' · <em>Pending signatures</em>'}
 </div>
 </body></html>`;
+                    if (opt && opt.out) { opt.out.push({ kind: 'GRR', no: vGrrNum, vendor: _gv2 ? _gv2.name : (vendors[0] || {}).name || cn.grrVendorName, html }); continue; }
                     const w = window.open('', '_blank', 'width=1000,height=780');
                     if (w) { w.document.write(html); w.document.close(); this._signDocsInWindow(w); }
 
