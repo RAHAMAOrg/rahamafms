@@ -534,12 +534,21 @@
         .panel.attn .pill:first-child { border-top: 0; } .panel.attn .pill.red { color: #9A3412; } .panel.attn .pill.amber { color: #8A4B08; } .panel.attn .pill:hover { background: #F6FAF7 !important; }
         .panel .kpis { margin-bottom: 0; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)) !important; } .kpi .k-v { font-size: 22px !important; line-height: 1.2; overflow-wrap: anywhere; white-space: normal !important; }
         .pp-t { font-size: 13px; } .pp-t td, .pp-t th { padding: 14px 12px; vertical-align: top; } .pp-t .num { text-align: right; } .pp-t .pp-p { width: 34px; padding-right: 0; } .pp-t .pp-w { width: 27%; } .pp-t .pp-s { width: 168px; }
+        .pp-t { min-width: 0 !important; } .pp-t thead tr { background: none !important; color: inherit !important; } .pp-t thead th { padding: 12px !important; background: var(--bg) !important; color: var(--text-muted) !important; font-size: 12px !important; } .pp-t tbody td { font-size: 13px !important; max-width: none !important; }
+        .pp-t td .pp-d, .pp-t td .pp-v { overflow-wrap: anywhere; } .pp-t .num .pp-v { font-weight: 700; white-space: nowrap; } .pp-t td .pp-m a { font-weight: 600; } .pp-t td .pp-d > div { font-size: 12px; font-weight: 400; color: var(--text-muted); } .pp-t .pp-a .action-btn:only-child { white-space: nowrap; } .pp-t .num .pp-m { white-space: nowrap; } .pp-t .num .pp-v div, .pp-t .num .pp-m div { white-space: normal; }
+        .act-h, .act-r { display: grid; grid-template-columns: minmax(0, 1fr) 170px 130px; gap: 4px 14px; padding: 14px 18px; font-size: 13px; border-top: 1px solid var(--border); align-items: start; } .act-h { background: var(--bg); color: var(--text-muted); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .5px; padding: 12px 18px; border: 0; }
+        @media (max-width: 700px) { .act-h { display: none; } .act-r { grid-template-columns: minmax(0, 1fr) auto; } .act-r > span:first-child { grid-column: 1 / -1; } }
+        @media (max-width: 700px) { div:has(> #auditTab_activity) { flex-wrap: wrap !important; overflow: visible !important; } button[id^=auditTab_] { padding: 10px 12px !important; white-space: normal !important; } }
+        @media (min-width: 701px) { .pp-t.rp-f:not(.fit2) th:first-child { width: 32%; } }
+        @media (min-width: 701px) { .pp-t tbody td:not([style*="display:none"]):not([style*="display: none"]) { display: table-cell !important; white-space: normal !important; } .pp-t th:first-child:not(.pp-p), .pp-t td:first-child:not(.pp-p) { padding-left: 18px !important; } .pp-t td .action-btn { margin: 0 6px 6px 0 !important; min-width: 0 !important; } .pp-t td br { line-height: 0; } .pp-t td:last-child { vertical-align: top; }
+          table.fit1, table.fit2 { min-width: 0 !important; } table.fit1 td, table.fit1 th { padding: 10px 7px !important; overflow-wrap: anywhere; } table.fit1 th { font-size: 11px !important; letter-spacing: 0; } table.fit1 tbody td { font-size: 12px !important; } table.fit1 input:not([type=checkbox]), table.fit1 select, table.fit1 textarea { width: 100% !important; min-width: 0 !important; box-sizing: border-box; }
+          table.fit2 thead { display: none; } table.fit2, table.fit2 tbody, table.fit2 tfoot { display: block; } table.fit2 tr { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 4px 14px; padding: 12px 16px; border-top: 1px solid var(--border); } table.fit2 tbody td:not([style*="display:none"]):not([style*="display: none"]), table.fit2 tfoot td { display: block !important; border: 0; padding: 4px 0 !important; text-align: left !important; } table.fit2 td::before { content: attr(data-label); display: block; font-size: 12px; color: var(--text-muted); } table.fit2 td[data-label=""]::before { display: none; } table.fit2 td:first-child, table.fit2 td[colspan] { grid-column: 1 / -1; } }
         .pp-d { font-weight: 600; line-height: 1.45; } .pp-m { font-size: 12px; font-weight: 400; color: var(--text-muted); line-height: 1.45; margin-top: 2px; } span.pp-m { margin: 0; } .pp-n { white-space: nowrap; } .pp-t td > span { border-radius: 12px !important; }
         .bud-t td, .bud-t th { padding: 14px 12px; } .bud-t .num { white-space: nowrap; } .bud-t th.num { white-space: normal; } .bud-t .bud-v { width: 24%; min-width: 170px; } .bud-s { font-size: 12px; font-weight: 400; color: var(--text-muted); margin-top: 3px; }
         .pay-t th, .pay-t td { padding: 12px 10px; font-size: 13px; }
         @media (max-width: 1240px) { .bud-t th, .bud-t td { padding: 10px 7px; font-size: 13px; } .bud-t th { letter-spacing: 0; font-size: 12px; } .bud-t .bud-v { min-width: 130px; } }
         @media (min-width: 701px) and (max-width: 1130px) { .bud-t th, .bud-t td { padding: 10px 5px; font-size: 12px; } .bud-t:not(.pay-t) { table-layout: fixed; } .bud-t:not(.pay-t) th:first-child { width: 21%; } .bud-t:not(.pay-t) th:last-child { width: 19%; } .bud-t .bud-v { min-width: 0; } .bud-t td:first-child * { white-space: normal !important; overflow-wrap: anywhere; } .bud-t th { font-size: 11px; } }
-        @media (min-width: 701px) and (max-width: 1130px) { .pp-t { table-layout: fixed; } .pp-t td, .pp-t th { padding: 12px 7px; font-size: 12px; overflow-wrap: anywhere; } .pp-t .pp-w { width: 25%; } .pp-t .pp-s { width: 17%; } .pp-t .pp-n { white-space: normal; } .pp-t th:last-child { width: 13%; } .pp-t th.num { width: 15%; } }
+        @media (min-width: 701px) and (max-width: 1130px) { .pp-plan { table-layout: fixed; } .pp-plan td, .pp-plan th { padding: 12px 7px; font-size: 12px; overflow-wrap: anywhere; } .pp-plan .pp-w { width: 25%; } .pp-plan .pp-s { width: 17%; } .pp-plan .pp-n { white-space: normal; } .pp-plan th:last-child { width: 13%; } .pp-plan th.num { width: 15%; } }
         @media (max-width: 700px) { table.pp-t.rp-tbl td { display: block !important; text-align: left !important; } table.pp-t.rp-tbl td::before { display: block; max-width: none; margin-bottom: 2px; } table.pp-t.rp-tbl td.pp-p:empty { display: none !important; } table.pp-t.rp-tbl .pp-m { font-weight: 400; } }
         @media (max-width: 700px) {
             table.bud-t.rp-tbl td.bud-v { display: block !important; text-align: left !important; } table.bud-t.rp-tbl td.bud-v::before { display: block; max-width: none; margin-bottom: 8px; }
@@ -647,14 +656,99 @@
     if(o&&!o.day&&!o.dateStyle&&(o.hour||o.minute||o.timeStyle))return oS.call(this,l,o);
     var t=!o||o.hour||o.timeStyle;return t?dmy(this)+', '+two(this.getHours())+':'+two(this.getMinutes()):dmy(this);};
   /* Label table cells for the phone card layout, and shorten long page intros */
+  /* Every list looks like the procurement plan: related details sit together in a few columns, so nothing runs off the screen.
+     Key: the headings as written in the page. Value: the grouped columns (* main line, ~ small line, + small line with its name, # right-aligned). */
+  var FOLD={
+"Reference|Activity|Project|Amount|Paid|Submitted|Status|": "Activity=~Reference,*Activity,~Project;#Amount=*Amount,+Paid;Submitted=*Submitted;Status=*Status;=*",
+"Vehicle|Trips|Km|Fuel (L)|km per litre|Fuel cost|Fuel per km|Maintenance|Fuel + maintenance per km|Next service": "Vehicle=*Vehicle,+Trips,+Km;#Fuel=*Fuel cost,+Fuel (L):Litres,+km per litre:Km per litre;#Maintenance=*Maintenance;#Cost per km=*Fuel + maintenance per km,+Fuel per km:Fuel only;Next service=*Next service",
+"Request|Vehicle|Date|Km|Fuel (L)|Fuel cost|Why flagged": "Request=*Request,~Vehicle,~Date;#Fuel cost=*Fuel cost,+Fuel (L):Litres,+Km;Why flagged=*Why flagged",
+"Ref|Staff|Activity|Project|Approved|Actual Cost|Variance|Justification|Escalated|Actions": "Activity=~Ref,*Activity,~Project,~Staff;#Cost=*Actual Cost,+Approved,~Variance;Justification=*Justification,+Escalated;Actions=*Actions",
+"CN Ref|Staff|Activity|Project|PO Number|Actual Cost|Procurement Completed|Action": "Activity=~CN Ref,*Activity,~Project,~Staff;PO number=*PO Number,+Procurement Completed:Completed;#Actual cost=*Actual Cost;Action=*Action",
+"Concept Note|Project|Activity|Amount|Requested By|Reason Given|Actions": "Activity=~Concept Note,*Activity,~Project,~Requested By;#Amount=*Amount;Reason given=*Reason Given;Actions=*Actions",
+"PO Number|Concept Note|Project|Requester|Activity|Amount|Raised|Actions": "Activity=~Concept Note,*Activity,~Project,~Requester;PO number=*PO Number,+Raised;#Amount=*Amount;Actions=*Actions",
+"Ref|Staff|Activity|Destination|Dates|Travellers|Actions": "Activity=~Ref,*Activity,~Staff;Trip=*Destination,~Dates,+Travellers;Actions=*Actions",
+"Ref|Staff|Activity|Project|Amount|Submitted|Actions": "Activity=~Ref,*Activity,~Project,~Staff;#Amount=*Amount;Submitted=*Submitted;Actions=*Actions",
+"Ref|Staff|Amount|Type|Justification|Requested|Actions": "Payment=~Ref,*Staff,~Type;Justification=*Justification;#Amount=*Amount;Requested=*Requested;Actions=*Actions",
+"Ref|Staff|Payment Ref|Spent|Returned|Submitted|Actions": "Retirement=~Ref,*Staff,+Payment Ref:Payment;#Spent=*Spent,+Returned;Submitted=*Submitted;Actions=*Actions",
+"Ref|Staff|Activity|Project|Amount|Outcome|Date|": "Activity=~Ref,*Activity,~Project,~Staff;#Amount=*Amount;Outcome=*Outcome,~Date;=*",
+"Payment Ref|CN Ref|Staff|Amount|Project|Outcome|Date|Actions": "Payment=~Payment Ref,*Staff,~CN Ref,~Project;#Amount=*Amount;Outcome=*Outcome,~Date;Actions=*Actions",
+"Retirement Ref|Payment Ref|Staff|Amount Spent|Outcome|Date|Actions": "Retirement=~Retirement Ref,*Staff,+Payment Ref:Payment;#Spent=*Amount Spent;Outcome=*Outcome,~Date;Actions=*Actions",
+"Request|By|Project|Purpose|Out / back|Charge|Vehicle / driver|Status|": "Purpose=~Request,*Purpose,~Project,~By;Out / back=*Out / back;Vehicle / driver=*Vehicle / driver;#Charge=*Charge;Status=*Status;=*",
+"Found|Vehicle|Km|Explanation|Charge|Status|": "Vehicle=*Vehicle,~Found;#Km=*Km;Explanation=*Explanation;Charge=*Charge;Status=*Status;=*",
+"Driver|Phone|Licence|Expires|Trips|Status|": "Driver=*Driver,~Phone;Licence=*Licence,+Expires;Trips=*Trips;Status=*Status;=*",
+"Request|Vehicle|Work|Project|Cost|By|Status|": "Work=~Request,*Work,~Vehicle,~Project,~By;#Cost=*Cost;Status=*Status;=*",
+"Date|Vehicle|Type|Description|Odometer|Cost|Vendor|Next due|By": "Vehicle=~Date,*Vehicle,+Odometer;Work done=*Type,~Description,+Vendor,+By:Recorded by;#Cost=*Cost;Next due=*Next due",
+"Ref|Staff|Category|Amount|Repayment|Repaid|Status|": "Staff=~Ref,*Staff,~Category;#Amount=*Amount,+Repayment,+Repaid;Status=*Status;=*",
+"Payroll|Month|Title|Staff|Total|Projects|Status|": "Payroll=~Payroll,*Title,~Month,+Staff;Projects=*Projects;#Total=*Total;Status=*Status;=*",
+"Project|Item|Category|In store|Received|Released|Corrections|Asked for|Can be requested|": "Item=~Project,*Item,~Category;#In store=*In store;#Can be requested=*Can be requested,+Asked for;#Movement=+Received,+Released,+Corrections;=*",
+"Project|Item|Category|In store|Asked for|Can be requested|": "Item=~Project,*Item,~Category;#In store=*In store;#Can be requested=*Can be requested,+Asked for;=*",
+"Request|By|Item|Asked|Released|For|Status|": "Item=*Item,~By,~Request;#Quantity=*Asked,+Released;For=*For;Status=*Status;=*",
+"When|Item|Movement|Quantity|Balance after|Reference|Note|By": "Item=~When,*Item,~By;Movement=*Movement;#Quantity=*Quantity,+Balance after:Balance;Reference and note=*Reference,~Note",
+"When|Project|What|From|To|By|Reason": "What changed=~When,*What,~Project,~By;#From=*From;#To=*To;Reason=*Reason",
+"Payment Ref|Staff|Amount|Account|Bank|Paid Date|Action": "Payment=~Payment Ref,*Staff,~Paid Date;#Amount=*Amount;Account=*Account,~Bank;Action=*Action",
+"Payment Ref|Staff|Amount|Project|Paid Date|Days Outstanding": "Payment=~Payment Ref,*Staff,~Project;#Amount=*Amount;Paid=*Paid Date;#Days outstanding=*Days Outstanding",
+"Ref|Activity|Vendors|This PO|Approved|Signatures|Actions": "Activity=~Ref,*Activity,~Vendors;#This PO=*This PO,+Approved;Signatures=*Signatures;Actions=*Actions",
+"Payment|Concept note|Activity|Amount|Waiting for|": "Activity=~Concept note,*Activity,~Payment;#Amount=*Amount;Waiting for=*Waiting for;=*",
+"Payment|Concept note|Activity|Amount|Paid|Days": "Activity=~Concept note,*Activity,~Payment;#Amount=*Amount;Paid=*Paid;#Days=*Days",
+"Ref|Staff|Activity|Project|Estimated|Actual|Status|Current Step|Submitted|": "Activity=~Ref,*Activity,~Project,~Staff;#Cost=*Estimated,+Actual;Status=*Status,~Current Step;Submitted=*Submitted;=*",
+"Ref|Staff|Amount|Project|Bank|Status|Requested|Processed": "Payment=~Ref,*Staff,~Project;#Amount=*Amount;Bank=*Bank;Status=*Status;Dates=+Requested,+Processed",
+"Ref|Staff|Payment Ref|Spent|Returned|Status|Submitted|Reviewed": "Retirement=~Ref,*Staff,+Payment Ref:Payment;#Spent=*Spent,+Returned;Status=*Status;Dates=+Submitted,+Reviewed",
+"Payment Ref|CN Ref / Activity|Staff|Project|Amount|Account|Bank|Status|Paid|Retirement|": "Payment=~Payment Ref,*CN Ref / Activity,~Project,~Staff;#Amount=*Amount;Paid to=*Account,~Bank;Status=*Status,+Paid,+Retirement;=*",
+"Retirement Ref|Payment Ref|Staff|Project|Advance|Spent|Returned|Variance|Status|Approved By|": "Retirement=~Retirement Ref,*Staff,~Project,+Payment Ref:Payment;#Spent=*Spent,+Advance,+Returned,+Variance;Status=*Status,+Approved By:By;=*",
+"Vendor|Unit price|Total quoted|Delivery|Warranty|Financial standing|Past deliveries|How the points were given|Score|Outcome": "Vendor=*Vendor;#Quoted=*Total quoted,+Unit price;Offer=+Delivery,+Warranty,+Financial standing,+Past deliveries;How the points were given=*How the points were given;#Score=*Score;Outcome=*Outcome",
+"S/N|Name|Gender|Organization|Designation|Phone|Email|Bank|Account No|Amount": "Name=~S/N,*Name,~Gender,~Organization,~Designation;Contact=*Phone,~Email;Bank=*Bank,~Account No;#Amount=*Amount"
+};
+  var tx=function(n){return (n.textContent||'').replace(/\s+/g,' ').trim();};
+  function spec(t,ths){
+    if(t._fold!==undefined)return t._fold;
+    var lab=[];for(var i=0;i<ths.length;i++)lab.push(tx(ths[i]));
+    var d=FOLD[lab.join('|')];if(!d)return t._fold=null;
+    var cols=d.split(';').map(function(c){var k=c.indexOf('='),h=c.slice(0,k),num=h.charAt(0)==='#';
+      return {h:num?h.slice(1):h,num:num,parts:c.slice(k+1).split(',').map(function(p){var b=p.slice(1).split(':');return {k:p.charAt(0),i:lab.indexOf(b[0]),l:b[1]||b[0]};})};});
+    return t._fold={n:lab.length,cols:cols};
+  }
+  function fold(t){
+    var ths=t.querySelectorAll('thead th'),f=spec(t,ths);if(!f)return;
+    var hr=ths[0]&&ths[0].parentNode;
+    if(hr&&!t._fh){t._fh=1;t.classList.add('rp-f');hr.textContent='';f.cols.forEach(function(c){var h=document.createElement('th');h.textContent=c.h;if(c.num)h.className='num';hr.appendChild(h);});}
+    var rows=t.querySelectorAll('tbody tr');
+    for(var r=0;r<rows.length;r++){var row=rows[r];if(row._fd)continue;var old=Array.prototype.slice.call(row.children);
+      if(old.length===1&&old[0].colSpan>1){old[0].colSpan=f.cols.length;row._fd=1;continue;}
+      if(old.length!==f.n)continue;row._fd=1;
+      f.cols.forEach(function(c){var td=document.createElement('td');if(c.num)td.className='num';td.setAttribute('data-label',c.h);
+        var line=null;
+        c.parts.forEach(function(p){var o=old[p.i],v=tx(o),box;
+          if(p.k==='*'){line=null;box=document.createElement('div');box.className=c===f.cols[0]?'pp-d':'pp-v';if(c.h==='')box.className='pp-a';}
+          else{ if(!v||v==='—'||v==='-')return;
+            if(p.k==='~'&&!o.querySelector('div,button,br')){ if(!line){line=document.createElement('div');line.className='pp-m';td.appendChild(line);}else line.appendChild(document.createTextNode(' · '));
+              box=document.createElement('span');}
+            else{line=null;box=document.createElement('div');box.className='pp-m';if(p.k==='+')box.appendChild(document.createTextNode(p.l+' '));} }
+          if(o.style.color)box.style.color=o.style.color;
+          while(o.firstChild)box.appendChild(o.firstChild);
+          (p.k==='~'&&line?line:td).appendChild(box);});
+        row.appendChild(td);});
+      old.forEach(function(o){o.remove();});}
+  }
+  function fit(t){
+    var b=t.closest('.table-container')||t.parentElement;if(!b||!b.clientWidth||window.innerWidth<=700){t.classList.remove('fit1','fit2');return;}
+    if(t._fw!==b.clientWidth){t._fw=b.clientWidth;t.classList.remove('fit1','fit2');}
+    if(t.offsetWidth>b.clientWidth+1||b.scrollWidth>b.clientWidth+1){ if(!t.classList.contains('fit1'))t.classList.add('fit1');
+      if(t.offsetWidth>b.clientWidth+1||b.scrollWidth>b.clientWidth+1)t.classList.add('fit2'); }
+  }
+  var OUT='.vendor-items-table,.cnv-bud,.rt,.leaflet-container table';
   var busy=false;
   function pass(){busy=false;
-    var ts=document.querySelectorAll('main table, #mainContent table');
-    for(var i=0;i<ts.length;i++){var t=ts[i];var ths=t.querySelectorAll('thead th');if(ths.length<4)continue;
+    var ts=document.querySelectorAll('table');
+    for(var i=0;i<ts.length;i++){var t=ts[i];var ths=t.querySelectorAll('thead th');if(ths.length<3||t.matches(OUT)||t.parentElement.closest('table')){continue;}
+      fold(t);ths=t.querySelectorAll('thead th');
+      if(!t.classList.contains('bud-t')&&!t.classList.contains('pp-t')&&(t._fold||!t.querySelector('tbody input:not([type=checkbox]),tbody select,tbody textarea'))){t.classList.add('pp-t');
+        if(t.parentElement.tagName==='DIV'&&/auto/.test(t.parentElement.style.overflowX))t.parentElement.classList.add('table-container');
+        for(var z=0;z<ths.length;z++)if(/right/.test(ths[z].style.textAlign))ths[z].classList.add('num');}
+      if(ths.length<4&&!t._fold){fit(t);continue;}
       if(!t.classList.contains('rp-tbl'))t.classList.add('rp-tbl');
       var lab=[];for(var j=0;j<ths.length;j++){var span=ths[j].colSpan||1;for(var s=0;s<span;s++)lab.push((ths[j].textContent||'').trim());}
       var rows=t.querySelectorAll('tbody tr');
-      for(var r=0;r<rows.length;r++){var c=rows[r].children,k=0;for(var x=0;x<c.length;x++){if(!c[x].hasAttribute('data-label'))c[x].setAttribute('data-label',c[x].colSpan>1?'':(lab[k]||''));k+=c[x].colSpan||1;}}}
+      for(var r=0;r<rows.length;r++){var c=rows[r].children,k=0;for(var x=0;x<c.length;x++){if(!c[x].hasAttribute('data-label'))c[x].setAttribute('data-label',c[x].colSpan>1?'':(lab[k]||''));k+=c[x].colSpan||1;}}fit(t);}
     var ps=document.querySelectorAll('.glass h1 + p, .header h2 + p, .header > p, main h1 + p');
     for(var q=0;q<ps.length;q++){var p=ps[q];if(p.dataset.rpLead)continue;
       if((p.textContent||'').trim().length<120)continue;p.dataset.rpLead='1';p.classList.add('rp-lead','rp-clamp');
@@ -662,7 +756,7 @@
   }
   function kick(){if(!busy){busy=true;(window.requestAnimationFrame||setTimeout)(pass);}}
   var mo=new MutationObserver(kick);
-  function start(){mo.observe(document.body,{childList:true,subtree:true});kick();}
+  function start(){mo.observe(document.body,{childList:true,subtree:true});window.addEventListener('resize',kick);document.addEventListener('toggle',kick,true);document.addEventListener('click',function(){setTimeout(kick,60);},true);kick();}
   if(document.body)start();else document.addEventListener('DOMContentLoaded',start);
 })();
 </script>
@@ -10811,7 +10905,7 @@ ${ppSection}
                                    : `<div style="font-size:13px;color:#999;margin-top:6px;">${this._ppStatus(p.status)[0] === ({ 'Budget Owner': 'With Budget Owner', 'Executive Director': 'With ED', 'Finance': 'With Finance' })[label] ? '⏳ Waiting' : 'Not yet'}</div>`}</div>`).join('')}
                     </div>
                     <h3 style="font-family:'Plus Jakarta Sans',sans-serif;margin:0 0 8px;">Items</h3>
-                    <div class="table-container"><table class="pp-t"><thead><tr>${canStart ? '<th class="pp-p"></th>' : ''}<th>Item</th>${p.status === 'approved' ? '<th class="pp-w">Reason and users</th>' : ''}<th class="num">Cost</th><th class="pp-s">Where it is</th><th>Dates</th></tr></thead><tbody>
+                    <div class="table-container"><table class="pp-t pp-plan"><thead><tr>${canStart ? '<th class="pp-p"></th>' : ''}<th>Item</th>${p.status === 'approved' ? '<th class="pp-w">Reason and users</th>' : ''}<th class="num">Cost</th><th class="pp-s">Where it is</th><th>Dates</th></tr></thead><tbody>
                         ${its.map(i => { const cn = i.cn_ref ? cnOf(i.cn_ref) : null; const live = i.cn_ref && !deadCn(i) && !(cn && ['rejected', 'cancelled', 'withdrawn'].includes(cn.status)), sx = st && st[i.id];
                             const sub = a => { const t = a.filter(Boolean).map(x => escHtml(x)); return t.length ? `<div class="pp-m">${t.join(' · ')}</div>` : ''; }, dt = d => new Date(d).toLocaleDateString('en-NG');
                             return `<tr>${canStart ? `<td class="pp-p">${live ? '' : `<input type="checkbox" class="ppPick" aria-label="Pick item ${i.line_no}" value="${i.id}" data-total="${i.total}" onchange="app._ppPickTotal()">`}</td>` : ''}
@@ -15523,7 +15617,7 @@ ${this._dcPrint(cn, _gv2 && _gv2.name)}
                     <h2>🔍 Audit &amp; Financial Ledger</h2>
                     <p>Deep dive into all payments, retirements and system activity</p>
                 </div>
-                <div style="display:flex;gap:0;margin-bottom:28px;border-bottom:2px solid var(--border);">
+                <div style="flex-wrap:wrap;display:flex;gap:0;margin-bottom:28px;border-bottom:2px solid var(--border);">
                     ${['activity','payments','retirements'].map((t,i) => `
                     <button id="auditTab_${t}" onclick="app._switchAuditTab('${t}')"
                         style="padding:12px 28px;border:none;background:none;font-size:13px;font-weight:600;cursor:pointer;border-bottom:3px solid ${i===0?'var(--primary)':'transparent'};color:${i===0?'var(--primary)':'var(--text-muted)'};margin-bottom:-2px;transition:all .2s;">
@@ -15642,24 +15736,18 @@ ${this._dcPrint(cn, _gv2 && _gv2.name)}
                     </select>`)}
                 <div id="actTable">
                 <div style="background:var(--surface);border:1px solid var(--border);border-radius:12px;overflow:hidden;">
-                    <div style="display:grid;grid-template-columns:150px 130px 150px 1fr 130px;background:var(--primary);color:#fff;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.5px;padding:10px 16px;">
-                        <span>When</span><span>Record Type</span><span>Ref</span><span>Action &amp; Details</span><span>By</span>
+                    <div class="act-h">
+                        <span>What happened</span><span>By</span><span>When</span>
                     </div>
                     ${rows.length === 0 ? '<div style="padding:32px;text-align:center;color:var(--text-muted);">No activity records found.</div>' :
                     rows.map(r => `
-                    <div class="_actRow" data-search="${[r.refNumber,r.changedBy,r.action,r.details].join(' ').toLowerCase()}" data-date="${r.changedAt?.slice(0,10)||''}" data-action="${r.action||''}"
-                        style="display:grid;grid-template-columns:150px 130px 150px 1fr 130px;padding:11px 16px;border-bottom:1px solid var(--border);align-items:start;">
-                        <span style="color:var(--text-muted);font-size:11px;">
-                            ${new Date(r.changedAt).toLocaleDateString('en-NG',{day:'numeric',month:'short',year:'numeric'})}<br>
-                            <span style="font-size:10px;">${new Date(r.changedAt).toLocaleTimeString('en-NG',{hour:'2-digit',minute:'2-digit'})}</span>
-                        </span>
-                        <span style="font-size:11px;color:var(--text-muted);">${r.tableName||'—'}</span>
-                        <span style="font-weight:700;font-size:12px;color:var(--primary);">${r.refNumber||'—'}</span>
-                        <span>
-                            <span class="status-badge ${actionCls(r.action||'')}" style="font-size:11px;display:inline-block;margin-bottom:4px;">${actionLabel(r.action||'—')}</span>
-                            ${r.details ? `<div style="font-size:12px;color:var(--text-muted);margin-top:3px;line-height:1.5;">${r.details}</div>` : ''}
-                        </span>
-                        <span style="font-size:12px;font-weight:600;">${r.changedBy||'—'}</span>
+                    <div class="_actRow act-r" data-search="${[r.refNumber,r.changedBy,r.action,r.details].join(' ').toLowerCase()}" data-date="${r.changedAt?.slice(0,10)||''}" data-action="${r.action||''}"
+                        >
+                        <span><span class="pp-m">${escHtml([r.refNumber, r.tableName].filter(Boolean).join(' · ') || '—')}</span><br>
+                            <span class="status-badge ${actionCls(r.action||'')}" style="font-size:11px;display:inline-block;margin:3px 0;">${actionLabel(r.action||'—')}</span>
+                            ${r.details ? `<div style="font-size:13px;line-height:1.5;overflow-wrap:anywhere;">${r.details}</div>` : ''}</span>
+                        <span style="font-weight:600;">${r.changedBy||'—'}</span>
+                        <span>${new Date(r.changedAt).toLocaleDateString('en-NG',{day:'numeric',month:'short',year:'numeric'})}<span class="pp-m"> ${new Date(r.changedAt).toLocaleTimeString('en-NG',{hour:'2-digit',minute:'2-digit'})}</span></span>
                     </div>`).join('')}
                 </div>
                 <div id="actCount" style="margin-top:10px;font-size:12px;color:var(--text-muted);">Showing ${rows.length} record${rows.length===1?'':'s'}</div>
